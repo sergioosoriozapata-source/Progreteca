@@ -102,6 +102,24 @@ namespace biblioteca.Services
             return _usuarios.ToList();
         }
 
+        /// <summary>Devuelve los usuarios ordenados por nombre y apellido (4.2).</summary>
+        public List<Usuario> ObtenerOrdenadosPorNombre()
+        {
+            return OrdenarPorNombre(_usuarios);
+        }
+
+        /// <summary>
+        /// Ordena cualquier colección de usuarios por nombre y apellido.
+        /// Método reutilizable para listados filtrados o reportes (4.2).
+        /// </summary>
+        public List<Usuario> OrdenarPorNombre(IEnumerable<Usuario> usuarios)
+        {
+            return usuarios
+                .OrderBy(u => u.Nombre, StringComparer.CurrentCultureIgnoreCase)
+                .ThenBy(u => u.Apellido, StringComparer.CurrentCultureIgnoreCase)
+                .ToList();
+        }
+
         public List<Usuario> Buscar(string criterio)
         {
             if (string.IsNullOrWhiteSpace(criterio))

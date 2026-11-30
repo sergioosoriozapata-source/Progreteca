@@ -462,10 +462,11 @@ class Program
             Titulo("GESTIÓN DE USUARIOS");
             Console.WriteLine("1. Registrar usuario");
             Console.WriteLine("2. Listar usuarios");
-            Console.WriteLine("3. Ver detalle (por ID/documento)");
-            Console.WriteLine("4. Actualizar usuario");
-            Console.WriteLine("5. Eliminar usuario");
-            Console.WriteLine("6. Volver al menú principal");
+            Console.WriteLine("3. Listar usuarios ordenados por nombre");
+            Console.WriteLine("4. Ver detalle (por ID/documento)");
+            Console.WriteLine("5. Actualizar usuario");
+            Console.WriteLine("6. Eliminar usuario");
+            Console.WriteLine("7. Volver al menú principal");
             Console.Write("Seleccione una opción: ");
 
             string? input = Console.ReadLine();
@@ -475,10 +476,11 @@ class Program
                 {
                     case 1: RegisterUser(); break;
                     case 2: ListUsers(); break;
-                    case 3: ViewUserDetail(); break;
-                    case 4: UpdateUserMenu(); break;
-                    case 5: DeleteUser(); break;
-                    case 6: volver = true; break;
+                    case 3: ListUsersSortedByName(); break;
+                    case 4: ViewUserDetail(); break;
+                    case 5: UpdateUserMenu(); break;
+                    case 6: DeleteUser(); break;
+                    case 7: volver = true; break;
                     default:
                         Console.WriteLine("\nOpción no válida.");
                         EsperarTecla();
@@ -525,6 +527,30 @@ class Program
         }
 
         Console.WriteLine($"\nTotal: {usuarios.Count} (Activos: {usuarioService.TotalActivos} | Inactivos: {usuarioService.TotalInactivos})");
+        Pausa();
+    }
+
+    /// <summary>4.2 - Listado de usuarios ordenado por nombre y apellido.</summary>
+    static void ListUsersSortedByName()
+    {
+        Titulo("2.3 LISTAR USUARIOS ORDENADOS POR NOMBRE");
+        List<Usuario> usuarios = usuarioService.ObtenerOrdenadosPorNombre();
+
+        Console.WriteLine("Orden aplicado: nombre completo (A-Z)\n");
+
+        if (usuarios.Count == 0)
+        {
+            Console.WriteLine("No hay usuarios registrados.");
+        }
+        else
+        {
+            foreach (Usuario usuario in usuarios)
+            {
+                Console.WriteLine(usuario.ResumenCorto());
+            }
+        }
+
+        Console.WriteLine($"\nTotal: {usuarios.Count}");
         Pausa();
     }
 
