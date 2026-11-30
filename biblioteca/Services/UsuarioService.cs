@@ -2,18 +2,30 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using biblioteca.Models;
+using biblioteca.Repositories;
 
 namespace biblioteca.Services
 {
     /// <summary>
     /// Capa de servicios para la gestión de usuarios usando List&lt;Usuario&gt;.
     /// Centraliza registro, consulta, actualización, activación/desactivación,
-    /// búsqueda y eliminación de usuarios.
+    /// búsqueda y eliminación de usuarios. Si recibe un repositorio,
+    /// sincroniza cada cambio con SQLite (EV10).
     /// </summary>
     public class UsuarioService
     {
         private readonly List<Usuario> _usuarios = new List<Usuario>();
+        private readonly IUsuarioRepository? _repositorio;
         private int _consecutivo = 1;
+
+        public UsuarioService()
+        {
+        }
+
+        public UsuarioService(IUsuarioRepository repositorio)
+        {
+            _repositorio = repositorio;
+        }
 
         public IReadOnlyList<Usuario> Usuarios => _usuarios;
         public int Total => _usuarios.Count;
@@ -54,6 +66,7 @@ namespace biblioteca.Services
             };
 
             _usuarios.Add(usuario);
+            _repositorio?.Guardar(usuario);
             return (true, $"Usuario registrado con ID {usuario.Id}.", usuario);
         }
 
@@ -66,6 +79,7 @@ namespace biblioteca.Services
             }
 
             _usuarios.Add(usuario);
+            _repositorio?.Guardar(usuario);
             return usuario;
         }
 
@@ -155,6 +169,7 @@ namespace biblioteca.Services
                 usuario.Apellido = nuevoApellido.Trim();
             }
 
+            _repositorio?.Guardar(usuario);
             return (true, $"Nombre actualizado a '{usuario.Nombre} {usuario.Apellido}'.");
         }
 
@@ -172,6 +187,7 @@ namespace biblioteca.Services
             }
 
             usuario.Telefono = nuevoTelefono.Trim();
+            _repositorio?.Guardar(usuario);
             return (true, $"Contacto actualizado a '{usuario.Telefono}'.");
         }
 
@@ -184,6 +200,7 @@ namespace biblioteca.Services
             }
 
             usuario.Activo = !usuario.Activo;
+            _repositorio?.Guardar(usuario);
             string estado = usuario.Activo ? "ACTIVO" : "INACTIVO";
             return (true, $"El usuario {usuario.Nombre} {usuario.Apellido} ahora está {estado}.");
         }
@@ -197,13 +214,57 @@ namespace biblioteca.Services
             }
 
             _usuarios.Remove(usuario);
+            _repositorio?.Eliminar(usuario.Id);
             return (true, $"Usuario '{usuario.Nombre} {usuario.Apellido}' eliminado correctamente.");
+        }
+
+        /// <summary>Carga los usuarios almacenados en SQLite dentro de la colección en memoria.</summary>
+        public void CargarDesdeRepositorio()
+        {
+            if (_repositorio is null)
+            {
+                return;
+            }
+
+            _usuarios.Clear();
+            _usuarios.AddRange(_repositorio.ObtenerTodos());
+            _consecutivo = CalcularSiguienteConsecutivo(_usuarios.Select(u => u.Id));
+        }
+
+        /// <summary>Persiste todos los usuarios en memoria (útil para guardado explícito).</summary>
+        public void GuardarEnRepositorio()
+        {
+            if (_repositorio is null)
+            {
+                return;
+            }
+
+            foreach (Usuario usuario in _usuarios)
+            {
+                _repositorio.Guardar(usuario);
+            }
         }
 
         public void Limpiar()
         {
             _usuarios.Clear();
             _consecutivo = 1;
+            _repositorio?.Limpiar();
+        }
+
+        private static int CalcularSiguienteConsecutivo(IEnumerable<string> ids)
+        {
+            int maximo = 0;
+
+            foreach (string id in ids)
+            {
+                if (id.Length > 1 && int.TryParse(id.Substring(1), out int numero) && numero > maximo)
+                {
+                    maximo = numero;
+                }
+            }
+
+            return maximo + 1;
         }
     }
 }

@@ -1,28 +1,71 @@
 ﻿using System;
 using System.Collections.Generic;
 using System.Linq;
+using biblioteca.Data;
 using biblioteca.Models;
+using biblioteca.Repositories;
 using biblioteca.Services;
 
 class Program
 {
     // ==========================================
-    // CAPA DE SERVICIOS (EV08)
+    // CAPA DE SERVICIOS + PERSISTENCIA (EV08 / EV10)
     // ==========================================
-    static readonly LibroService libroService = new LibroService();
-    static readonly UsuarioService usuarioService = new UsuarioService();
-    static readonly PrestamoService prestamoService = new PrestamoService(libroService, usuarioService);
+    static LibroService libroService = null!;
+    static UsuarioService usuarioService = null!;
+    static PrestamoService prestamoService = null!;
+    static Database? database;
 
     static void Main(string[] args)
     {
+        InicializarPersistencia();
         CargarDatosIniciales();
+
+        // Modo no interactivo para demostraciones y pruebas automatizadas.
+        if (args.Any(a => a.Equals("--demo", StringComparison.OrdinalIgnoreCase)))
+        {
+            RecorridoDemostracion(false);
+            GuardarTodo();
+            return;
+        }
+
         ShowMainMenu();
+    }
+
+    /// <summary>Crea la base SQLite y conecta los repositorios con los servicios.</summary>
+    static void InicializarPersistencia()
+    {
+        database = new Database(System.IO.Path.Combine(Environment.CurrentDirectory, "biblioteca.db"));
+        database.Inicializar();
+
+        LibroRepository libroRepository = new LibroRepository(database);
+        UsuarioRepository usuarioRepository = new UsuarioRepository(database);
+        PrestamoRepository prestamoRepository = new PrestamoRepository(database, libroRepository, usuarioRepository);
+
+        libroService = new LibroService(libroRepository);
+        usuarioService = new UsuarioService(usuarioRepository);
+        prestamoService = new PrestamoService(libroService, usuarioService, prestamoRepository);
     }
 
     // ==========================================
     // DATOS INICIALES DE PRUEBA
     // ==========================================
     static void CargarDatosIniciales()
+    {
+        libroService.CargarDesdeRepositorio();
+        usuarioService.CargarDesdeRepositorio();
+        prestamoService.CargarDesdeRepositorio();
+
+        // Solo se siembra cuando la base está completamente vacía.
+        if (libroService.Total > 0 || usuarioService.Total > 0 || prestamoService.Total > 0)
+        {
+            return;
+        }
+
+        SembrarDatos();
+    }
+
+    static void SembrarDatos()
     {
         libroService.Registrar("Cien años de soledad", "Gabriel García Márquez", "Realismo mágico", 1967);
         libroService.Registrar("La vorágine", "José Eustasio Rivera", "Novela de la selva", 1924);
@@ -177,7 +220,7 @@ class Program
             Console.WriteLine("1. Libros");
             Console.WriteLine("2. Usuarios");
             Console.WriteLine("3. Préstamos");
-            Console.WriteLine("4. Búsquedas y reportes");
+            Console.WriteLine("4. Búsquedas, reportes y demostraciones");
             Console.WriteLine("5. Guardar / Cargar datos");
             Console.WriteLine("6. Pruebas de Modelos (EV07 POO)");
             Console.WriteLine("7. Salir");
@@ -865,11 +908,13 @@ class Program
         bool volver = false;
         while (!volver)
         {
-            Titulo("BÚSQUEDAS Y REPORTES");
+            Titulo("BÚSQUEDAS, REPORTES Y DEMOSTRACIONES");
             Console.WriteLine("1. Buscar libro (título / autor / ID / categoría)");
             Console.WriteLine("2. Buscar usuario (nombre / ID / documento)");
             Console.WriteLine("3. Ver reportes");
-            Console.WriteLine("4. Volver al menú principal");
+            Console.WriteLine("4. Estructuras de datos: Array vs List<T>");
+            Console.WriteLine("5. Recorrido de demostración (búsquedas, órdenes y estadísticas)");
+            Console.WriteLine("6. Volver al menú principal");
             Console.Write("Seleccione una opción: ");
 
             string? input = Console.ReadLine();
@@ -880,7 +925,9 @@ class Program
                     case 1: SearchBook(); break;
                     case 2: SearchUser(); break;
                     case 3: ReportsMenu(); break;
-                    case 4: volver = true; break;
+                    case 4: DemoArrayVsList(); break;
+                    case 5: RecorridoDemostracion(); break;
+                    case 6: volver = true; break;
                     default:
                         Console.WriteLine("\nOpción no válida.");
                         EsperarTecla();
@@ -1051,18 +1098,7 @@ class Program
     static void ReportSummary()
     {
         Titulo("4.3.4 REPORTE RESUMEN GENERAL");
-        Console.WriteLine($"Total libros registrados : {libroService.Total}");
-        Console.WriteLine($"Libros disponibles       : {libroService.TotalDisponibles}");
-        Console.WriteLine($"Libros prestados         : {libroService.TotalPrestados}");
-        Console.WriteLine($"Total usuarios           : {usuarioService.Total}");
-        Console.WriteLine($"Usuarios activos         : {usuarioService.TotalActivos}");
-        Console.WriteLine($"Usuarios inactivos       : {usuarioService.TotalInactivos}");
-        Console.WriteLine($"Total préstamos          : {prestamoService.Total}");
-        Console.WriteLine($"Préstamos activos        : {prestamoService.TotalActivos}");
-        Console.WriteLine($"Préstamos cerrados       : {prestamoService.TotalCerrados}");
-        Console.WriteLine($"Préstamos vencidos       : {prestamoService.TotalVencidos}");
-        Console.WriteLine($"Promedio días devueltos  : {prestamoService.PromedioDiasPrestamo():F2}");
-        MostrarVerificacionPromedio();
+        ImprimirResumenGeneral();
         Pausa();
     }
 
@@ -1094,6 +1130,159 @@ class Program
     }
 
     // ==========================================
+    // DEMOSTRACIONES: ARRAY VS LIST Y RECORRIDO
+    // ==========================================
+    /// <summary>
+    /// Demuestra la diferencia entre un arreglo de tamaño fijo (Length)
+    /// y una List&lt;T&gt; de tamaño dinámico (Count). Usa los mismos 2 libros.
+    /// </summary>
+    static void DemoArrayVsList(bool pausar = true)
+    {
+        Titulo("ESTRUCTURAS DE DATOS: ARRAY FIJO vs LIST DINÁMICA");
+
+        Libro libroA = new Libro("A001", "Cien años de soledad", "Gabriel García Márquez", "Realismo mágico", 1967);
+        Libro libroB = new Libro("A002", "La vorágine", "José Eustasio Rivera", "Novela de la selva", 1924);
+
+        // ARRAY: el tamaño se define al crearlo. Length no cambia con Add/Remove.
+        Libro[] arreglo = new Libro[2];
+        arreglo[0] = libroA;
+        arreglo[1] = libroB;
+
+        Console.WriteLine($"ARRAY FIJO -> Length = {arreglo.Length} (tamaño definido al crear)");
+        foreach (Libro libro in arreglo)
+        {
+            Console.WriteLine($"  [{libro.Id}] {libro.Titulo} | Length del título = {libro.Titulo.Length}");
+        }
+
+        // LIST<T>: tamaño dinámico. Count cambia con Add/Remove.
+        List<Libro> lista = new List<Libro>();
+        Console.WriteLine($"\nLIST<Libro> -> Count inicial = {lista.Count}");
+
+        lista.Add(libroA);
+        lista.Add(libroB);
+        Console.WriteLine($"Después de Add x2 -> Count = {lista.Count}");
+        foreach (Libro libro in lista)
+        {
+            Console.WriteLine($"  [{libro.Id}] {libro.Titulo} | Length del título = {libro.Titulo.Length}");
+        }
+
+        lista.Remove(libroA);
+        Console.WriteLine($"Después de Remove(libroA) -> Count = {lista.Count}");
+
+        Console.WriteLine("\nExplicación:");
+        Console.WriteLine("- Array: tamaño fijo (Length = 2); no crece ni se reduce.");
+        Console.WriteLine("- List<T>: tamaño dinámico (Count); Add/Remove ajustan la colección.");
+        Console.WriteLine("- Se usaron exactamente los mismos 2 libros en ambas estructuras.");
+
+        if (pausar)
+        {
+            Pausa();
+        }
+    }
+
+    /// <summary>
+    /// Recorrido completo sobre los datos de prueba: datos sin orden, búsquedas,
+    /// ordenamientos, estadísticas, promedio y comparación Array/List.
+    /// </summary>
+    static void RecorridoDemostracion(bool pausar = true)
+    {
+        Titulo("RECORRIDO DE DEMOSTRACIÓN - EV10");
+
+        Console.WriteLine("=== 1. DATOS SIN ORDEN (orden de inserción) ===");
+        Console.WriteLine("\nLibros:");
+        ImprimirLibros(libroService.ObtenerTodos(), "No hay libros registrados.", "Total libros");
+        Console.WriteLine("\nUsuarios:");
+        ImprimirUsuarios(usuarioService.ObtenerTodos());
+        Console.WriteLine("\nPréstamos:");
+        MostrarListaPrestamos(prestamoService.ObtenerTodos());
+
+        Console.WriteLine("\n=== 2. BÚSQUEDAS ===");
+        MostrarBusquedaLibros("García");
+        MostrarBusquedaLibros("L002");
+        MostrarBusquedaUsuarios("María");
+        MostrarBusquedaUsuarios("1012938475");
+
+        Console.WriteLine("\n=== 3. ORDENAMIENTOS ===");
+        Console.WriteLine("Libros por título (A-Z):");
+        ImprimirLibros(libroService.ObtenerOrdenadosPorTitulo(), "No hay libros registrados.", "Total");
+        Console.WriteLine("\nLibros por año (menor a mayor):");
+        ImprimirLibros(libroService.ObtenerOrdenadosPorAnio(), "No hay libros registrados.", "Total");
+        Console.WriteLine("\nUsuarios por nombre (A-Z):");
+        ImprimirUsuarios(usuarioService.ObtenerOrdenadosPorNombre());
+        Console.WriteLine("\nPréstamos por fecha de vencimiento:");
+        MostrarListaPrestamos(prestamoService.ObtenerOrdenadosPorFechaVencimiento());
+
+        Console.WriteLine("\n=== 4. ESTADÍSTICAS ===");
+        ImprimirResumenGeneral();
+
+        Console.WriteLine("\n=== 5. ARRAY vs LIST ===");
+        DemoArrayVsList(false);
+
+        Console.WriteLine("\n=== FIN DEL RECORRIDO ===");
+        Console.WriteLine($"Datos persistidos en SQLite: {database?.Ruta}");
+
+        if (pausar)
+        {
+            Pausa();
+        }
+    }
+
+    static void MostrarBusquedaLibros(string criterio)
+    {
+        List<Libro> encontrados = libroService.Buscar(criterio);
+        Console.WriteLine($"Búsqueda de libros por '{criterio}': {encontrados.Count} coincidencia(s)");
+
+        foreach (Libro libro in encontrados)
+        {
+            Console.WriteLine($"  {libro.ResumenCorto()}");
+        }
+    }
+
+    static void MostrarBusquedaUsuarios(string criterio)
+    {
+        List<Usuario> encontrados = usuarioService.Buscar(criterio);
+        Console.WriteLine($"Búsqueda de usuarios por '{criterio}': {encontrados.Count} coincidencia(s)");
+
+        foreach (Usuario usuario in encontrados)
+        {
+            Console.WriteLine($"  {usuario.ResumenCorto()}");
+        }
+    }
+
+    static void ImprimirUsuarios(List<Usuario> usuarios)
+    {
+        if (usuarios.Count == 0)
+        {
+            Console.WriteLine("No hay usuarios registrados.");
+        }
+        else
+        {
+            foreach (Usuario usuario in usuarios)
+            {
+                Console.WriteLine(usuario.ResumenCorto());
+            }
+        }
+
+        Console.WriteLine($"\nTotal: {usuarios.Count}");
+    }
+
+    static void ImprimirResumenGeneral()
+    {
+        Console.WriteLine($"Total libros registrados : {libroService.Total}");
+        Console.WriteLine($"Libros disponibles       : {libroService.TotalDisponibles}");
+        Console.WriteLine($"Libros prestados         : {libroService.TotalPrestados}");
+        Console.WriteLine($"Total usuarios           : {usuarioService.Total}");
+        Console.WriteLine($"Usuarios activos         : {usuarioService.TotalActivos}");
+        Console.WriteLine($"Usuarios inactivos       : {usuarioService.TotalInactivos}");
+        Console.WriteLine($"Total préstamos          : {prestamoService.Total}");
+        Console.WriteLine($"Préstamos activos        : {prestamoService.TotalActivos}");
+        Console.WriteLine($"Préstamos cerrados       : {prestamoService.TotalCerrados}");
+        Console.WriteLine($"Préstamos vencidos       : {prestamoService.TotalVencidos}");
+        Console.WriteLine($"Promedio días devueltos  : {prestamoService.PromedioDiasPrestamo():F2}");
+        MostrarVerificacionPromedio();
+    }
+
+    // ==========================================
     // 5. GUARDAR / CARGAR DATOS (ShowPersistenceMenu)
     // ==========================================
     static void ShowPersistenceMenu()
@@ -1101,10 +1290,11 @@ class Program
         bool volver = false;
         while (!volver)
         {
-            Titulo("GUARDAR / CARGAR DATOS");
-            Console.WriteLine("1. Guardar datos");
-            Console.WriteLine("2. Cargar datos");
-            Console.WriteLine("3. Reiniciar datos");
+            Titulo("GUARDAR / CARGAR DATOS (SQLITE)");
+            Console.WriteLine($"Archivo: {database?.Ruta}");
+            Console.WriteLine("1. Guardar cambios en SQLite");
+            Console.WriteLine("2. Recargar desde SQLite");
+            Console.WriteLine("3. Reiniciar datos de demostración");
             Console.WriteLine("4. Volver al menú principal");
             Console.Write("Seleccione una opción: ");
 
@@ -1128,32 +1318,42 @@ class Program
 
     static void SaveData()
     {
-        Titulo("5.1 GUARDAR DATOS");
-        Console.WriteLine($"[Simulado] Guardando {libroService.Total} libros, {usuarioService.Total} usuarios y {prestamoService.Total} préstamos...");
-        Console.WriteLine("Los datos permanecen en memoria durante la ejecución del programa.");
+        Titulo("5.1 GUARDAR DATOS EN SQLITE");
+        GuardarTodo();
+        Console.WriteLine($"Base de datos: {database?.Ruta}");
+        Console.WriteLine($"Guardados: {libroService.Total} libros, {usuarioService.Total} usuarios y {prestamoService.Total} préstamos.");
+        Console.WriteLine("Los datos quedan disponibles para la próxima ejecución.");
         Pausa();
     }
 
     static void LoadData()
     {
-        Titulo("5.2 CARGAR DATOS");
-        Console.WriteLine($"[Simulado] Cargando datos... Libros: {libroService.Total} | Usuarios: {usuarioService.Total} | Préstamos: {prestamoService.Total}");
-        Console.WriteLine("La carga desde archivo se implementará en una próxima evidencia.");
+        Titulo("5.2 CARGAR DATOS DESDE SQLITE");
+        libroService.CargarDesdeRepositorio();
+        usuarioService.CargarDesdeRepositorio();
+        prestamoService.CargarDesdeRepositorio();
+
+        Console.WriteLine($"Base de datos: {database?.Ruta}");
+        Console.WriteLine($"Cargados: {libroService.Total} libros, {usuarioService.Total} usuarios y {prestamoService.Total} préstamos.");
         Pausa();
     }
 
     static void ResetData()
     {
-        Titulo("5.3 REINICIAR DATOS");
-        Console.Write("¿Está seguro de reiniciar los datos? (S/N): ");
+        Titulo("5.3 REINICIAR DATOS DE DEMOSTRACIÓN");
+        Console.Write("¿Borrar la base y volver a los datos de demostración? (S/N): ");
         string? confirm = Console.ReadLine();
 
         if (confirm?.Trim().ToUpper() == "S")
         {
+            // Primero préstamos por las llaves foráneas, luego libros y usuarios.
             prestamoService.Limpiar();
             libroService.Limpiar();
             usuarioService.Limpiar();
-            Console.WriteLine("\nDatos reiniciados con éxito. El sistema quedó vacío.");
+            CargarDatosIniciales();
+
+            Console.WriteLine("\nBase reiniciada con los datos de demostración.");
+            Console.WriteLine($"Libros: {libroService.Total} | Usuarios: {usuarioService.Total} | Préstamos: {prestamoService.Total}");
         }
         else
         {
@@ -1161,6 +1361,14 @@ class Program
         }
 
         Pausa();
+    }
+
+    /// <summary>Persiste explícitamente todas las colecciones en SQLite.</summary>
+    static void GuardarTodo()
+    {
+        libroService.GuardarEnRepositorio();
+        usuarioService.GuardarEnRepositorio();
+        prestamoService.GuardarEnRepositorio();
     }
 
     // ==========================================
@@ -1215,11 +1423,12 @@ class Program
 
         if (respuesta?.Trim().ToUpper() == "S")
         {
-            Console.WriteLine("Guardando datos...");
+            GuardarTodo();
+            Console.WriteLine($"Datos guardados en {database?.Ruta}");
         }
         else
         {
-            Console.WriteLine("Saliendo sin guardar...");
+            Console.WriteLine("No se realizó un guardado adicional. Los cambios ya se sincronizan con SQLite.");
         }
 
         Console.WriteLine("Saliendo del sistema. ¡Hasta luego!");
