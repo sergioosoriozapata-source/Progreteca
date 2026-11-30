@@ -80,6 +80,40 @@ namespace biblioteca.Services
             return _libros.Where(l => !l.Disponible).ToList();
         }
 
+        /// <summary>Devuelve los libros ordenados alfabéticamente por título (4.1).</summary>
+        public List<Libro> ObtenerOrdenadosPorTitulo()
+        {
+            return _libros
+                .OrderBy(l => l.Titulo, StringComparer.CurrentCultureIgnoreCase)
+                .ToList();
+        }
+
+        /// <summary>Devuelve los libros ordenados ascendentemente por año (4.1).</summary>
+        public List<Libro> ObtenerOrdenadosPorAnio()
+        {
+            return _libros
+                .OrderBy(l => l.Anio)
+                .ThenBy(l => l.Titulo, StringComparer.CurrentCultureIgnoreCase)
+                .ToList();
+        }
+
+        /// <summary>Ordena una lista de libros por título, reutilizable para listados filtrados.</summary>
+        public List<Libro> OrdenarPorTitulo(IEnumerable<Libro> libros)
+        {
+            return libros
+                .OrderBy(l => l.Titulo, StringComparer.CurrentCultureIgnoreCase)
+                .ToList();
+        }
+
+        /// <summary>Ordena una lista de libros por año, reutilizable para listados filtrados.</summary>
+        public List<Libro> OrdenarPorAnio(IEnumerable<Libro> libros)
+        {
+            return libros
+                .OrderBy(l => l.Anio)
+                .ThenBy(l => l.Titulo, StringComparer.CurrentCultureIgnoreCase)
+                .ToList();
+        }
+
         /// <summary>Busca por ID/ISBN, título, autor o categoría.</summary>
         public List<Libro> Buscar(string criterio)
         {
