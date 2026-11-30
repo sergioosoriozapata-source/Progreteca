@@ -276,7 +276,9 @@ class Program
             Console.WriteLine("1. Listar todos");
             Console.WriteLine("2. Listar disponibles");
             Console.WriteLine("3. Listar prestados");
-            Console.WriteLine("4. Volver");
+            Console.WriteLine("4. Ordenar por título");
+            Console.WriteLine("5. Ordenar por año");
+            Console.WriteLine("6. Volver");
             Console.Write("Seleccione una opción: ");
 
             string? input = Console.ReadLine();
@@ -287,7 +289,9 @@ class Program
                     case 1: ListBooksAll(); break;
                     case 2: ListBooksAvailable(); break;
                     case 3: ListBooksBorrowed(); break;
-                    case 4: volver = true; break;
+                    case 4: ListBooksSortedByTitle(); break;
+                    case 5: ListBooksSortedByYear(); break;
+                    case 6: volver = true; break;
                     default:
                         Console.WriteLine("\nOpción no válida.");
                         EsperarTecla();
@@ -300,53 +304,47 @@ class Program
     static void ListBooksAll()
     {
         Console.WriteLine();
-        List<Libro> libros = libroService.ObtenerTodos();
-
-        if (libros.Count == 0)
-        {
-            Console.WriteLine("No hay libros registrados.");
-        }
-        else
-        {
-            foreach (Libro libro in libros)
-            {
-                Console.WriteLine(libro.ResumenCorto());
-            }
-        }
-
-        Console.WriteLine($"\nTotal: {libros.Count}");
+        ImprimirLibros(libroService.ObtenerTodos(), "No hay libros registrados.", "Total");
         Pausa();
     }
 
     static void ListBooksAvailable()
     {
         Console.WriteLine();
-        List<Libro> libros = libroService.ObtenerDisponibles();
-
-        if (libros.Count == 0)
-        {
-            Console.WriteLine("No hay libros disponibles.");
-        }
-        else
-        {
-            foreach (Libro libro in libros)
-            {
-                Console.WriteLine(libro.ResumenCorto());
-            }
-        }
-
-        Console.WriteLine($"\nDisponibles: {libros.Count}");
+        ImprimirLibros(libroService.ObtenerDisponibles(), "No hay libros disponibles.", "Disponibles");
         Pausa();
     }
 
     static void ListBooksBorrowed()
     {
         Console.WriteLine();
-        List<Libro> libros = libroService.ObtenerPrestados();
+        ImprimirLibros(libroService.ObtenerPrestados(), "No hay libros prestados.", "Prestados");
+        Pausa();
+    }
 
+    /// <summary>4.1 - Listado ordenado alfabéticamente por título.</summary>
+    static void ListBooksSortedByTitle()
+    {
+        Console.WriteLine();
+        Console.WriteLine("Orden aplicado: título (A-Z)\n");
+        ImprimirLibros(libroService.ObtenerOrdenadosPorTitulo(), "No hay libros registrados.", "Total");
+        Pausa();
+    }
+
+    /// <summary>4.1 - Listado ordenado ascendentemente por año de publicación.</summary>
+    static void ListBooksSortedByYear()
+    {
+        Console.WriteLine();
+        Console.WriteLine("Orden aplicado: año (menor a mayor)\n");
+        ImprimirLibros(libroService.ObtenerOrdenadosPorAnio(), "No hay libros registrados.", "Total");
+        Pausa();
+    }
+
+    static void ImprimirLibros(List<Libro> libros, string mensajeVacio, string etiquetaTotal)
+    {
         if (libros.Count == 0)
         {
-            Console.WriteLine("No hay libros prestados.");
+            Console.WriteLine(mensajeVacio);
         }
         else
         {
@@ -356,8 +354,7 @@ class Program
             }
         }
 
-        Console.WriteLine($"\nPrestados: {libros.Count}");
-        Pausa();
+        Console.WriteLine($"\n{etiquetaTotal}: {libros.Count}");
     }
 
     static void ViewBookDetail()
