@@ -729,10 +729,12 @@ class Program
         while (!volver)
         {
             Titulo("3.2 LISTAR PRÉSTAMOS");
-            Console.WriteLine("1. Todos");
+            Console.WriteLine("1. Todos (clasificación efectiva)");
             Console.WriteLine("2. Activos");
-            Console.WriteLine("3. Cerrados");
-            Console.WriteLine("4. Volver");
+            Console.WriteLine("3. Vencidos");
+            Console.WriteLine("4. Cerrados (devueltos)");
+            Console.WriteLine("5. Ordenados por fecha de vencimiento");
+            Console.WriteLine("6. Volver");
             Console.Write("Seleccione una opción: ");
 
             string? input = Console.ReadLine();
@@ -742,8 +744,10 @@ class Program
                 {
                     case 1: ListLoansAll(); break;
                     case 2: ListLoansActive(); break;
-                    case 3: ListLoansClosed(); break;
-                    case 4: volver = true; break;
+                    case 3: ListLoansOverdue(); break;
+                    case 4: ListLoansClosed(); break;
+                    case 5: ListLoansSortedByDueDate(); break;
+                    case 6: volver = true; break;
                     default:
                         Console.WriteLine("\nOpción no válida.");
                         EsperarTecla();
@@ -756,24 +760,42 @@ class Program
     static void ListLoansAll()
     {
         Console.WriteLine();
-        List<Prestamo> prestamos = prestamoService.ObtenerTodos();
-        MostrarListaPrestamos(prestamos);
+        Console.WriteLine($"Clasificación efectiva -> Activos: {prestamoService.TotalActivos} | Vencidos: {prestamoService.TotalVencidos} | Devueltos: {prestamoService.TotalCerrados}\n");
+        MostrarListaPrestamos(prestamoService.ObtenerTodos());
         Pausa();
     }
 
     static void ListLoansActive()
     {
         Console.WriteLine();
-        List<Prestamo> prestamos = prestamoService.ObtenerActivos();
-        MostrarListaPrestamos(prestamos);
+        Console.WriteLine("Clasificación aplicada: ACTIVO (vigente y sin devolver)\n");
+        MostrarListaPrestamos(prestamoService.ObtenerActivos());
+        Pausa();
+    }
+
+    /// <summary>4.3 - Clasificación efectiva: préstamos activos que superaron el plazo.</summary>
+    static void ListLoansOverdue()
+    {
+        Console.WriteLine();
+        Console.WriteLine("Clasificación aplicada: VENCIDO (sin devolver y con más de 14 días)\n");
+        MostrarListaPrestamos(prestamoService.ObtenerVencidos());
         Pausa();
     }
 
     static void ListLoansClosed()
     {
         Console.WriteLine();
-        List<Prestamo> prestamos = prestamoService.ObtenerCerrados();
-        MostrarListaPrestamos(prestamos);
+        Console.WriteLine("Clasificación aplicada: DEVUELTO (con fecha de devolución)\n");
+        MostrarListaPrestamos(prestamoService.ObtenerCerrados());
+        Pausa();
+    }
+
+    /// <summary>4.3 - Ordena los préstamos por la fecha de vencimiento derivada.</summary>
+    static void ListLoansSortedByDueDate()
+    {
+        Console.WriteLine();
+        Console.WriteLine("Orden aplicado: fecha de vencimiento (préstamo + 14 días), de menor a mayor\n");
+        MostrarListaPrestamos(prestamoService.ObtenerOrdenadosPorFechaVencimiento());
         Pausa();
     }
 
@@ -787,8 +809,8 @@ class Program
 
         foreach (Prestamo prestamo in prestamos)
         {
-            string vencido = prestamoService.EsVencido(prestamo) ? " [VENCIDO]" : string.Empty;
-            Console.WriteLine(prestamo.ResumenCorto() + vencido);
+            string estado = prestamo.EstadoEfectivo().ToString().ToUpper();
+            Console.WriteLine($"[{estado}] {prestamo.ResumenCorto()} | Vence: {prestamo.FechaVencimiento:dd/MM/yyyy}");
         }
 
         Console.WriteLine($"\nTotal: {prestamos.Count}");
@@ -809,7 +831,7 @@ class Program
         else
         {
             Console.WriteLine(prestamo.DetalleCompleto());
-            Console.WriteLine($"Plazo: {PrestamoService.DiasPlazo} días | Vencido: {prestamoService.EsVencido(prestamo)}");
+            Console.WriteLine($"Plazo: {PrestamoService.DiasPlazo} días | Vence: {prestamo.FechaVencimiento:dd/MM/yyyy} | Clasificación: {prestamo.EstadoEfectivo()}");
         }
 
         Pausa();
@@ -963,9 +985,9 @@ class Program
 
         List<Prestamo> prestamos = prestamoService.ObtenerPorUsuario(usuario.Id);
         Console.WriteLine($"\nUsuario: {usuario.ResumenCorto()}");
-        Console.WriteLine($"Préstamos activos: {prestamos.Count(p => p.Estado == EstadoPrestamo.Activo)}");
-        Console.WriteLine($"Préstamos cerrados: {prestamos.Count(p => p.Estado == EstadoPrestamo.Devuelto)}");
-        Console.WriteLine($"Préstamos vencidos: {prestamos.Count(prestamoService.EsVencido)}");
+        Console.WriteLine($"Préstamos activos: {prestamos.Count(p => p.EstadoEfectivo() == EstadoPrestamo.Activo)}");
+        Console.WriteLine($"Préstamos cerrados: {prestamos.Count(p => p.EstadoEfectivo() == EstadoPrestamo.Devuelto)}");
+        Console.WriteLine($"Préstamos vencidos: {prestamos.Count(p => p.EstadoEfectivo() == EstadoPrestamo.Vencido)}");
 
         if (prestamos.Count > 0)
         {
@@ -1039,7 +1061,36 @@ class Program
         Console.WriteLine($"Préstamos activos        : {prestamoService.TotalActivos}");
         Console.WriteLine($"Préstamos cerrados       : {prestamoService.TotalCerrados}");
         Console.WriteLine($"Préstamos vencidos       : {prestamoService.TotalVencidos}");
+        Console.WriteLine($"Promedio días devueltos  : {prestamoService.PromedioDiasPrestamo():F2}");
+        MostrarVerificacionPromedio();
         Pausa();
+    }
+
+    /// <summary>
+    /// Verificación solicitada: con préstamos de 2 y 6 días el promedio debe ser 4.
+    /// Población: préstamos devueltos (cerrados); los activos no tienen duración final.
+    /// </summary>
+    static void MostrarVerificacionPromedio()
+    {
+        Prestamo corto = new Prestamo
+        {
+            Id = "VER-2",
+            FechaPrestamo = DateTime.Now.AddDays(-2),
+            FechaDevolucion = DateTime.Now,
+            Estado = EstadoPrestamo.Devuelto
+        };
+
+        Prestamo largo = new Prestamo
+        {
+            Id = "VER-6",
+            FechaPrestamo = DateTime.Now.AddDays(-6),
+            FechaDevolucion = DateTime.Now,
+            Estado = EstadoPrestamo.Devuelto
+        };
+
+        double promedio = PrestamoService.CalcularPromedioDias(new[] { corto, largo });
+        Console.WriteLine($"Verificación promedio    : 2 y 6 días -> {promedio:F2} días");
+        Console.WriteLine("Población del promedio   : préstamos devueltos (cerrados)");
     }
 
     // ==========================================
