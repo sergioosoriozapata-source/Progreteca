@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using biblioteca.Models;
+using biblioteca.Repositories;
 
 namespace biblioteca.Services
 {
@@ -9,6 +10,7 @@ namespace biblioteca.Services
     /// Capa de servicios para la gestión de préstamos usando List&lt;Prestamo&gt;.
     /// Se apoya en LibroService y UsuarioService para validar las reglas de negocio:
     /// usuario existente y activo, libro existente y disponible, y límite de préstamos activos.
+    /// Si recibe un repositorio, sincroniza cada cambio con SQLite (EV10).
     /// </summary>
     public class PrestamoService
     {
@@ -18,12 +20,19 @@ namespace biblioteca.Services
         private readonly List<Prestamo> _prestamos = new List<Prestamo>();
         private readonly LibroService _libroService;
         private readonly UsuarioService _usuarioService;
+        private readonly IPrestamoRepository? _repositorio;
         private int _consecutivo = 1;
 
         public PrestamoService(LibroService libroService, UsuarioService usuarioService)
+            : this(libroService, usuarioService, null)
+        {
+        }
+
+        public PrestamoService(LibroService libroService, UsuarioService usuarioService, IPrestamoRepository? repositorio)
         {
             _libroService = libroService ?? throw new ArgumentNullException(nameof(libroService));
             _usuarioService = usuarioService ?? throw new ArgumentNullException(nameof(usuarioService));
+            _repositorio = repositorio;
         }
 
         public IReadOnlyList<Prestamo> Prestamos => _prestamos;
@@ -83,6 +92,7 @@ namespace biblioteca.Services
             };
 
             _prestamos.Add(prestamo);
+            _repositorio?.Guardar(prestamo);
             _libroService.MarcarPrestado(libro.Id);
 
             return (true, $"Préstamo {prestamo.Id} creado correctamente. Devolver antes del {prestamo.FechaPrestamo.AddDays(DiasPlazo):dd/MM/yyyy}.", prestamo);
@@ -97,6 +107,7 @@ namespace biblioteca.Services
             }
 
             _prestamos.Add(prestamo);
+            _repositorio?.Guardar(prestamo);
             return prestamo;
         }
 
@@ -209,6 +220,7 @@ namespace biblioteca.Services
 
             prestamo.FechaDevolucion = DateTime.Now;
             prestamo.Estado = EstadoPrestamo.Devuelto;
+            _repositorio?.Guardar(prestamo);
             _libroService.MarcarDisponible(prestamo.LibroPrestado.Id);
 
             return (true, $"Devolución registrada para el préstamo {prestamo.Id}. El libro '{prestamo.LibroPrestado.Titulo}' quedó disponible.");
@@ -229,6 +241,7 @@ namespace biblioteca.Services
             }
 
             _prestamos.Remove(prestamo);
+            _repositorio?.Eliminar(prestamo.Id);
             return (true, $"Préstamo {prestamo.Id} eliminado correctamente.");
         }
 
@@ -238,10 +251,73 @@ namespace biblioteca.Services
             return prestamo.EstadoEfectivo() == EstadoPrestamo.Vencido;
         }
 
+        /// <summary>
+        /// Carga los préstamos de SQLite y reemplaza las referencias por los
+        /// objetos canónicos de LibroService y UsuarioService.
+        /// </summary>
+        public void CargarDesdeRepositorio()
+        {
+            if (_repositorio is null)
+            {
+                return;
+            }
+
+            _prestamos.Clear();
+
+            foreach (Prestamo prestamo in _repositorio.ObtenerTodos())
+            {
+                Libro? libro = _libroService.ObtenerPorId(prestamo.LibroPrestado.Id);
+                if (libro is not null)
+                {
+                    prestamo.LibroPrestado = libro;
+                }
+
+                Usuario? usuario = _usuarioService.ObtenerPorId(prestamo.UsuarioPrestatario.Id);
+                if (usuario is not null)
+                {
+                    prestamo.UsuarioPrestatario = usuario;
+                }
+
+                _prestamos.Add(prestamo);
+            }
+
+            _consecutivo = CalcularSiguienteConsecutivo(_prestamos.Select(p => p.Id));
+        }
+
+        /// <summary>Persiste todos los préstamos en memoria (útil para guardado explícito).</summary>
+        public void GuardarEnRepositorio()
+        {
+            if (_repositorio is null)
+            {
+                return;
+            }
+
+            foreach (Prestamo prestamo in _prestamos)
+            {
+                _repositorio.Guardar(prestamo);
+            }
+        }
+
         public void Limpiar()
         {
             _prestamos.Clear();
             _consecutivo = 1;
+            _repositorio?.Limpiar();
+        }
+
+        private static int CalcularSiguienteConsecutivo(IEnumerable<string> ids)
+        {
+            int maximo = 0;
+
+            foreach (string id in ids)
+            {
+                if (id.Length > 1 && int.TryParse(id.Substring(1), out int numero) && numero > maximo)
+                {
+                    maximo = numero;
+                }
+            }
+
+            return maximo + 1;
         }
     }
 }

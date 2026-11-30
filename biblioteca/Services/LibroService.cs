@@ -2,18 +2,30 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using biblioteca.Models;
+using biblioteca.Repositories;
 
 namespace biblioteca.Services
 {
     /// <summary>
     /// Capa de servicios para la gestión de libros usando List&lt;Libro&gt;.
     /// Centraliza las operaciones de registro, consulta, actualización,
-    /// búsqueda y eliminación de libros.
+    /// búsqueda y eliminación de libros. Si recibe un repositorio,
+    /// sincroniza cada cambio con SQLite (EV10).
     /// </summary>
     public class LibroService
     {
         private readonly List<Libro> _libros = new List<Libro>();
+        private readonly ILibroRepository? _repositorio;
         private int _consecutivo = 1;
+
+        public LibroService()
+        {
+        }
+
+        public LibroService(ILibroRepository repositorio)
+        {
+            _repositorio = repositorio;
+        }
 
         public IReadOnlyList<Libro> Libros => _libros;
         public int Total => _libros.Count;
@@ -39,6 +51,7 @@ namespace biblioteca.Services
             };
 
             _libros.Add(libro);
+            _repositorio?.Guardar(libro);
             return libro;
         }
 
@@ -51,6 +64,7 @@ namespace biblioteca.Services
             }
 
             _libros.Add(libro);
+            _repositorio?.Guardar(libro);
             return libro;
         }
 
@@ -144,6 +158,7 @@ namespace biblioteca.Services
             }
 
             libro.Titulo = nuevoTitulo.Trim();
+            _repositorio?.Guardar(libro);
             return (true, $"Título actualizado a '{libro.Titulo}'.");
         }
 
@@ -161,6 +176,7 @@ namespace biblioteca.Services
             }
 
             libro.Autor = nuevoAutor.Trim();
+            _repositorio?.Guardar(libro);
             return (true, $"Autor actualizado a '{libro.Autor}'.");
         }
 
@@ -183,6 +199,7 @@ namespace biblioteca.Services
                 libro.Categoria = nuevaCategoria.Trim();
             }
 
+            _repositorio?.Guardar(libro);
             return (true, $"Año/categoría actualizados: {libro.Anio} - {libro.Categoria}.");
         }
 
@@ -200,6 +217,7 @@ namespace biblioteca.Services
             }
 
             _libros.Remove(libro);
+            _repositorio?.Eliminar(libro.Id);
             return (true, $"Libro '{libro.Titulo}' eliminado correctamente.");
         }
 
@@ -212,6 +230,7 @@ namespace biblioteca.Services
             }
 
             libro.Disponible = false;
+            _repositorio?.Guardar(libro);
             return true;
         }
 
@@ -224,13 +243,57 @@ namespace biblioteca.Services
             }
 
             libro.Disponible = true;
+            _repositorio?.Guardar(libro);
             return true;
+        }
+
+        /// <summary>Carga los libros almacenados en SQLite dentro de la colección en memoria.</summary>
+        public void CargarDesdeRepositorio()
+        {
+            if (_repositorio is null)
+            {
+                return;
+            }
+
+            _libros.Clear();
+            _libros.AddRange(_repositorio.ObtenerTodos());
+            _consecutivo = CalcularSiguienteConsecutivo(_libros.Select(l => l.Id));
+        }
+
+        /// <summary>Persiste todos los libros en memoria (útil para guardado explícito).</summary>
+        public void GuardarEnRepositorio()
+        {
+            if (_repositorio is null)
+            {
+                return;
+            }
+
+            foreach (Libro libro in _libros)
+            {
+                _repositorio.Guardar(libro);
+            }
         }
 
         public void Limpiar()
         {
             _libros.Clear();
             _consecutivo = 1;
+            _repositorio?.Limpiar();
+        }
+
+        private static int CalcularSiguienteConsecutivo(IEnumerable<string> ids)
+        {
+            int maximo = 0;
+
+            foreach (string id in ids)
+            {
+                if (id.Length > 1 && int.TryParse(id.Substring(1), out int numero) && numero > maximo)
+                {
+                    maximo = numero;
+                }
+            }
+
+            return maximo + 1;
         }
     }
 }
