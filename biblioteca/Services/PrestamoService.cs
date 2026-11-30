@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using biblioteca.Models;
+using biblioteca.Repositories;
 
 namespace biblioteca.Services
 {
@@ -9,28 +10,36 @@ namespace biblioteca.Services
     /// Capa de servicios para la gestión de préstamos usando List&lt;Prestamo&gt;.
     /// Se apoya en LibroService y UsuarioService para validar las reglas de negocio:
     /// usuario existente y activo, libro existente y disponible, y límite de préstamos activos.
+    /// Si recibe un repositorio, sincroniza cada cambio con SQLite (EV10).
     /// </summary>
     public class PrestamoService
     {
         public const int MaxPrestamosActivosPorUsuario = 3;
-        public const int DiasPlazo = 14;
+        public const int DiasPlazo = Prestamo.PlazoDias;
 
         private readonly List<Prestamo> _prestamos = new List<Prestamo>();
         private readonly LibroService _libroService;
         private readonly UsuarioService _usuarioService;
+        private readonly IPrestamoRepository? _repositorio;
         private int _consecutivo = 1;
 
         public PrestamoService(LibroService libroService, UsuarioService usuarioService)
+            : this(libroService, usuarioService, null)
+        {
+        }
+
+        public PrestamoService(LibroService libroService, UsuarioService usuarioService, IPrestamoRepository? repositorio)
         {
             _libroService = libroService ?? throw new ArgumentNullException(nameof(libroService));
             _usuarioService = usuarioService ?? throw new ArgumentNullException(nameof(usuarioService));
+            _repositorio = repositorio;
         }
 
         public IReadOnlyList<Prestamo> Prestamos => _prestamos;
         public int Total => _prestamos.Count;
-        public int TotalActivos => _prestamos.Count(p => p.Estado == EstadoPrestamo.Activo);
-        public int TotalCerrados => _prestamos.Count(p => p.Estado == EstadoPrestamo.Devuelto);
-        public int TotalVencidos => _prestamos.Count(EsVencido);
+        public int TotalActivos => _prestamos.Count(p => p.EstadoEfectivo() == EstadoPrestamo.Activo);
+        public int TotalCerrados => _prestamos.Count(p => p.EstadoEfectivo() == EstadoPrestamo.Devuelto);
+        public int TotalVencidos => _prestamos.Count(p => p.EstadoEfectivo() == EstadoPrestamo.Vencido);
 
         public string GenerarId()
         {
@@ -65,7 +74,7 @@ namespace biblioteca.Services
             }
 
             int activos = _prestamos.Count(p =>
-                p.UsuarioPrestatario.Id == usuario.Id && p.Estado == EstadoPrestamo.Activo);
+                p.UsuarioPrestatario.Id == usuario.Id && p.EstadoEfectivo() == EstadoPrestamo.Activo);
 
             if (activos >= MaxPrestamosActivosPorUsuario)
             {
@@ -83,6 +92,7 @@ namespace biblioteca.Services
             };
 
             _prestamos.Add(prestamo);
+            _repositorio?.Guardar(prestamo);
             _libroService.MarcarPrestado(libro.Id);
 
             return (true, $"Préstamo {prestamo.Id} creado correctamente. Devolver antes del {prestamo.FechaPrestamo.AddDays(DiasPlazo):dd/MM/yyyy}.", prestamo);
@@ -97,6 +107,7 @@ namespace biblioteca.Services
             }
 
             _prestamos.Add(prestamo);
+            _repositorio?.Guardar(prestamo);
             return prestamo;
         }
 
@@ -118,17 +129,57 @@ namespace biblioteca.Services
 
         public List<Prestamo> ObtenerActivos()
         {
-            return _prestamos.Where(p => p.Estado == EstadoPrestamo.Activo).ToList();
+            return _prestamos.Where(p => p.EstadoEfectivo() == EstadoPrestamo.Activo).ToList();
         }
 
         public List<Prestamo> ObtenerCerrados()
         {
-            return _prestamos.Where(p => p.Estado == EstadoPrestamo.Devuelto).ToList();
+            return _prestamos.Where(p => p.EstadoEfectivo() == EstadoPrestamo.Devuelto).ToList();
         }
 
         public List<Prestamo> ObtenerVencidos()
         {
-            return _prestamos.Where(EsVencido).ToList();
+            return _prestamos.Where(p => p.EstadoEfectivo() == EstadoPrestamo.Vencido).ToList();
+        }
+
+        /// <summary>Clasifica un préstamo según sus fechas y devolución (Activo/Vencido/Devuelto).</summary>
+        public EstadoPrestamo Clasificar(Prestamo prestamo)
+        {
+            return prestamo.EstadoEfectivo();
+        }
+
+        /// <summary>
+        /// Ordena los préstamos por la fecha de vencimiento derivada
+        /// (fecha de préstamo + 14 días), de la más próxima a la más lejana (4.3).
+        /// </summary>
+        public List<Prestamo> ObtenerOrdenadosPorFechaVencimiento()
+        {
+            return _prestamos
+                .OrderBy(p => p.FechaVencimiento)
+                .ThenBy(p => p.Id, StringComparer.OrdinalIgnoreCase)
+                .ToList();
+        }
+
+        /// <summary>
+        /// Promedio de días de los préstamos devueltos (población: préstamos cerrados).
+        /// Los préstamos activos o vencidos no tienen duración final y no se incluyen.
+        /// </summary>
+        public double PromedioDiasPrestamo()
+        {
+            return CalcularPromedioDias(_prestamos);
+        }
+
+        /// <summary>
+        /// Cálculo puro y verificable del promedio de días.
+        /// Población: solo préstamos con estado efectivo Devuelto.
+        /// </summary>
+        public static double CalcularPromedioDias(IEnumerable<Prestamo> prestamos)
+        {
+            List<Prestamo> devueltos = prestamos
+                .Where(p => p.EstadoEfectivo() == EstadoPrestamo.Devuelto)
+                .ToList();
+
+            return devueltos.Count == 0 ? 0d : devueltos.Average(p => p.DiasTranscurridos());
         }
 
         public List<Prestamo> ObtenerPorUsuario(string idUsuarioODocumento)
@@ -162,13 +213,14 @@ namespace biblioteca.Services
                 return (false, "No existe un préstamo con ese ID.");
             }
 
-            if (prestamo.Estado == EstadoPrestamo.Devuelto)
+            if (prestamo.EstadoEfectivo() == EstadoPrestamo.Devuelto)
             {
                 return (false, "Ese préstamo ya fue devuelto.");
             }
 
             prestamo.FechaDevolucion = DateTime.Now;
             prestamo.Estado = EstadoPrestamo.Devuelto;
+            _repositorio?.Guardar(prestamo);
             _libroService.MarcarDisponible(prestamo.LibroPrestado.Id);
 
             return (true, $"Devolución registrada para el préstamo {prestamo.Id}. El libro '{prestamo.LibroPrestado.Titulo}' quedó disponible.");
@@ -183,31 +235,89 @@ namespace biblioteca.Services
                 return (false, "No existe un préstamo con ese ID.");
             }
 
-            if (prestamo.Estado == EstadoPrestamo.Activo)
+            if (prestamo.EstadoEfectivo() != EstadoPrestamo.Devuelto)
             {
-                return (false, "No se puede eliminar un préstamo activo. Primero registre la devolución.");
+                return (false, "No se puede eliminar un préstamo activo o vencido. Primero registre la devolución.");
             }
 
             _prestamos.Remove(prestamo);
+            _repositorio?.Eliminar(prestamo.Id);
             return (true, $"Préstamo {prestamo.Id} eliminado correctamente.");
         }
 
-        /// <summary>Indica si un préstamo está vencido sin modificar su estado.</summary>
+        /// <summary>Indica si un préstamo está vencido sin modificar su estado almacenado.</summary>
         public bool EsVencido(Prestamo prestamo)
         {
-            if (prestamo.Estado == EstadoPrestamo.Vencido)
+            return prestamo.EstadoEfectivo() == EstadoPrestamo.Vencido;
+        }
+
+        /// <summary>
+        /// Carga los préstamos de SQLite y reemplaza las referencias por los
+        /// objetos canónicos de LibroService y UsuarioService.
+        /// </summary>
+        public void CargarDesdeRepositorio()
+        {
+            if (_repositorio is null)
             {
-                return true;
+                return;
             }
 
-            return prestamo.Estado == EstadoPrestamo.Activo &&
-                   prestamo.DiasTranscurridos() > DiasPlazo;
+            _prestamos.Clear();
+
+            foreach (Prestamo prestamo in _repositorio.ObtenerTodos())
+            {
+                Libro? libro = _libroService.ObtenerPorId(prestamo.LibroPrestado.Id);
+                if (libro is not null)
+                {
+                    prestamo.LibroPrestado = libro;
+                }
+
+                Usuario? usuario = _usuarioService.ObtenerPorId(prestamo.UsuarioPrestatario.Id);
+                if (usuario is not null)
+                {
+                    prestamo.UsuarioPrestatario = usuario;
+                }
+
+                _prestamos.Add(prestamo);
+            }
+
+            _consecutivo = CalcularSiguienteConsecutivo(_prestamos.Select(p => p.Id));
+        }
+
+        /// <summary>Persiste todos los préstamos en memoria (útil para guardado explícito).</summary>
+        public void GuardarEnRepositorio()
+        {
+            if (_repositorio is null)
+            {
+                return;
+            }
+
+            foreach (Prestamo prestamo in _prestamos)
+            {
+                _repositorio.Guardar(prestamo);
+            }
         }
 
         public void Limpiar()
         {
             _prestamos.Clear();
             _consecutivo = 1;
+            _repositorio?.Limpiar();
+        }
+
+        private static int CalcularSiguienteConsecutivo(IEnumerable<string> ids)
+        {
+            int maximo = 0;
+
+            foreach (string id in ids)
+            {
+                if (id.Length > 1 && int.TryParse(id.Substring(1), out int numero) && numero > maximo)
+                {
+                    maximo = numero;
+                }
+            }
+
+            return maximo + 1;
         }
     }
 }
