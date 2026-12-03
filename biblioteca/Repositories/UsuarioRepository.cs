@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using Microsoft.Data.Sqlite;
 using biblioteca.Data;
@@ -5,9 +6,15 @@ using biblioteca.Models;
 
 namespace biblioteca.Repositories
 {
-    /// <summary>Implementación SQLite del repositorio de usuarios.</summary>
+    /// <summary>
+    /// Implementación SQLite del repositorio de usuarios.
+    /// Todas las consultas son parametrizadas y los recursos se liberan con using.
+    /// </summary>
     public class UsuarioRepository : IUsuarioRepository
     {
+        private const string Columnas =
+            "id, nombre, apellido, documento, telefono, activo";
+
         private readonly Database _database;
 
         public UsuarioRepository(Database database)
@@ -15,82 +22,202 @@ namespace biblioteca.Repositories
             _database = database;
         }
 
-        public List<Usuario> ObtenerTodos()
+        public string Crear(Usuario usuario)
+        {
+            using SqliteConnection conexion = _database.GetConnection();
+            using SqliteCommand comando = conexion.CreateCommand();
+            comando.CommandText = @"
+                INSERT INTO usuarios (id, nombre, apellido, documento, telefono, activo)
+                VALUES (
+                    'U' || printf('%03d',
+                        COALESCE((SELECT MAX(CAST(SUBSTR(id, 2) AS INTEGER)) FROM usuarios), 0) + 1),
+                    $nombre,
+                    $apellido,
+                    $documento,
+                    $telefono,
+                    $activo
+                )
+                RETURNING id;";
+            comando.Parameters.AddWithValue("$nombre", usuario.Nombre.Trim());
+            comando.Parameters.AddWithValue("$apellido", usuario.Apellido.Trim());
+            comando.Parameters.AddWithValue("$documento", usuario.Documento.Trim());
+            comando.Parameters.AddWithValue("$telefono", usuario.Telefono.Trim());
+            comando.Parameters.AddWithValue("$activo", usuario.Activo ? 1 : 0);
+
+            object? resultado = comando.ExecuteScalar();
+            return resultado?.ToString()
+                ?? throw new InvalidOperationException("SQLite no devolvió el Id del usuario creado.");
+        }
+
+        public IReadOnlyList<Usuario> ObtenerTodos()
+        {
+            return Consultar($"SELECT {Columnas} FROM usuarios ORDER BY id;");
+        }
+
+        public Usuario? ObtenerPorId(string id)
+        {
+            if (string.IsNullOrWhiteSpace(id))
+            {
+                return null;
+            }
+
+            using SqliteConnection conexion = _database.GetConnection();
+            using SqliteCommand comando = conexion.CreateCommand();
+            comando.CommandText = $"SELECT {Columnas} FROM usuarios WHERE id = $id;";
+            comando.Parameters.AddWithValue("$id", id.Trim());
+
+            using SqliteDataReader lector = comando.ExecuteReader();
+            return lector.Read() ? MapearUsuario(lector) : null;
+        }
+
+        public Usuario? ObtenerPorDocumento(string documento)
+        {
+            if (string.IsNullOrWhiteSpace(documento))
+            {
+                return null;
+            }
+
+            using SqliteConnection conexion = _database.GetConnection();
+            using SqliteCommand comando = conexion.CreateCommand();
+            comando.CommandText = $@"
+                SELECT {Columnas}
+                FROM usuarios
+                WHERE documento = $documento COLLATE NOCASE;";
+            comando.Parameters.AddWithValue("$documento", documento.Trim());
+
+            using SqliteDataReader lector = comando.ExecuteReader();
+            return lector.Read() ? MapearUsuario(lector) : null;
+        }
+
+        public bool Actualizar(Usuario usuario)
+        {
+            using SqliteConnection conexion = _database.GetConnection();
+            using SqliteCommand comando = conexion.CreateCommand();
+            comando.CommandText = @"
+                UPDATE usuarios
+                SET nombre = $nombre,
+                    apellido = $apellido,
+                    documento = $documento,
+                    telefono = $telefono,
+                    activo = $activo
+                WHERE id = $id;";
+            comando.Parameters.AddWithValue("$id", usuario.Id);
+            comando.Parameters.AddWithValue("$nombre", usuario.Nombre.Trim());
+            comando.Parameters.AddWithValue("$apellido", usuario.Apellido.Trim());
+            comando.Parameters.AddWithValue("$documento", usuario.Documento.Trim());
+            comando.Parameters.AddWithValue("$telefono", usuario.Telefono.Trim());
+            comando.Parameters.AddWithValue("$activo", usuario.Activo ? 1 : 0);
+
+            return comando.ExecuteNonQuery() > 0;
+        }
+
+        public bool Eliminar(string id)
+        {
+            using SqliteConnection conexion = _database.GetConnection();
+            using SqliteCommand comando = conexion.CreateCommand();
+            comando.CommandText = "DELETE FROM usuarios WHERE id = $id;";
+            comando.Parameters.AddWithValue("$id", id);
+            return comando.ExecuteNonQuery() > 0;
+        }
+
+        public IReadOnlyList<Usuario> Buscar(string criterio)
+        {
+            if (string.IsNullOrWhiteSpace(criterio))
+            {
+                return Array.Empty<Usuario>();
+            }
+
+            using SqliteConnection conexion = _database.GetConnection();
+            using SqliteCommand comando = conexion.CreateCommand();
+            comando.CommandText = $@"
+                SELECT {Columnas}
+                FROM usuarios
+                WHERE id                    LIKE $criterio COLLATE NOCASE
+                   OR nombre                LIKE $criterio COLLATE NOCASE
+                   OR apellido              LIKE $criterio COLLATE NOCASE
+                   OR documento             LIKE $criterio COLLATE NOCASE
+                   OR (nombre || ' ' || apellido) LIKE $criterio COLLATE NOCASE
+                ORDER BY nombre COLLATE NOCASE, apellido COLLATE NOCASE;";
+            comando.Parameters.AddWithValue("$criterio", $"%{criterio.Trim()}%");
+
+            return LeerLista(comando);
+        }
+
+        public IReadOnlyList<Usuario> BuscarPorEstado(bool activo)
+        {
+            using SqliteConnection conexion = _database.GetConnection();
+            using SqliteCommand comando = conexion.CreateCommand();
+            comando.CommandText = $@"
+                SELECT {Columnas}
+                FROM usuarios
+                WHERE activo = $activo
+                ORDER BY nombre COLLATE NOCASE, apellido COLLATE NOCASE;";
+            comando.Parameters.AddWithValue("$activo", activo ? 1 : 0);
+
+            return LeerLista(comando);
+        }
+
+        public IReadOnlyList<Usuario> ObtenerOrdenadosPorNombre()
+        {
+            return Consultar($@"
+                SELECT {Columnas}
+                FROM usuarios
+                ORDER BY nombre COLLATE NOCASE, apellido COLLATE NOCASE;");
+        }
+
+        public int Contar()
+        {
+            return EjecutarConteo("SELECT COUNT(*) FROM usuarios;");
+        }
+
+        public int ContarActivos()
+        {
+            return EjecutarConteo("SELECT COUNT(*) FROM usuarios WHERE activo = 1;");
+        }
+
+        public int ContarInactivos()
+        {
+            return EjecutarConteo("SELECT COUNT(*) FROM usuarios WHERE activo = 0;");
+        }
+
+        public void Limpiar()
+        {
+            using SqliteConnection conexion = _database.GetConnection();
+            using SqliteCommand comando = conexion.CreateCommand();
+            comando.CommandText = "DELETE FROM usuarios;";
+            comando.ExecuteNonQuery();
+        }
+
+        private IReadOnlyList<Usuario> Consultar(string sql)
+        {
+            using SqliteConnection conexion = _database.GetConnection();
+            using SqliteCommand comando = conexion.CreateCommand();
+            comando.CommandText = sql;
+            return LeerLista(comando);
+        }
+
+        private static IReadOnlyList<Usuario> LeerLista(SqliteCommand comando)
         {
             List<Usuario> usuarios = new List<Usuario>();
-
-            using SqliteConnection conexion = _database.Abrir();
-            using SqliteCommand comando = conexion.CreateCommand();
-            comando.CommandText = "SELECT Id, Nombre, Apellido, Documento, Telefono, Activo FROM Usuarios ORDER BY rowid;";
 
             using SqliteDataReader lector = comando.ExecuteReader();
             while (lector.Read())
             {
-                usuarios.Add(Mapear(lector));
+                usuarios.Add(MapearUsuario(lector));
             }
 
             return usuarios;
         }
 
-        public Usuario? ObtenerPorId(string id)
+        private int EjecutarConteo(string sql)
         {
-            using SqliteConnection conexion = _database.Abrir();
+            using SqliteConnection conexion = _database.GetConnection();
             using SqliteCommand comando = conexion.CreateCommand();
-            comando.CommandText = "SELECT Id, Nombre, Apellido, Documento, Telefono, Activo FROM Usuarios WHERE Id = $id;";
-            comando.Parameters.AddWithValue("$id", id);
-
-            using SqliteDataReader lector = comando.ExecuteReader();
-            return lector.Read() ? Mapear(lector) : null;
+            comando.CommandText = sql;
+            return Convert.ToInt32(comando.ExecuteScalar());
         }
 
-        public void Guardar(Usuario usuario)
-        {
-            using SqliteConnection conexion = _database.Abrir();
-            using SqliteCommand comando = conexion.CreateCommand();
-            comando.CommandText = @"
-                INSERT INTO Usuarios (Id, Nombre, Apellido, Documento, Telefono, Activo)
-                VALUES ($id, $nombre, $apellido, $documento, $telefono, $activo)
-                ON CONFLICT(Id) DO UPDATE SET
-                    Nombre = excluded.Nombre,
-                    Apellido = excluded.Apellido,
-                    Documento = excluded.Documento,
-                    Telefono = excluded.Telefono,
-                    Activo = excluded.Activo;";
-            comando.Parameters.AddWithValue("$id", usuario.Id);
-            comando.Parameters.AddWithValue("$nombre", usuario.Nombre);
-            comando.Parameters.AddWithValue("$apellido", usuario.Apellido);
-            comando.Parameters.AddWithValue("$documento", usuario.Documento);
-            comando.Parameters.AddWithValue("$telefono", usuario.Telefono);
-            comando.Parameters.AddWithValue("$activo", usuario.Activo ? 1 : 0);
-            comando.ExecuteNonQuery();
-        }
-
-        public void Eliminar(string id)
-        {
-            using SqliteConnection conexion = _database.Abrir();
-            using SqliteCommand comando = conexion.CreateCommand();
-            comando.CommandText = "DELETE FROM Usuarios WHERE Id = $id;";
-            comando.Parameters.AddWithValue("$id", id);
-            comando.ExecuteNonQuery();
-        }
-
-        public int Contar()
-        {
-            using SqliteConnection conexion = _database.Abrir();
-            using SqliteCommand comando = conexion.CreateCommand();
-            comando.CommandText = "SELECT COUNT(*) FROM Usuarios;";
-            return System.Convert.ToInt32(comando.ExecuteScalar());
-        }
-
-        public void Limpiar()
-        {
-            using SqliteConnection conexion = _database.Abrir();
-            using SqliteCommand comando = conexion.CreateCommand();
-            comando.CommandText = "DELETE FROM Usuarios;";
-            comando.ExecuteNonQuery();
-        }
-
-        private static Usuario Mapear(SqliteDataReader lector)
+        private static Usuario MapearUsuario(SqliteDataReader lector)
         {
             return new Usuario
             {

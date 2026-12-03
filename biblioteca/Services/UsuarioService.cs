@@ -57,7 +57,7 @@ namespace biblioteca.Services
 
             Usuario usuario = new Usuario
             {
-                Id = GenerarId(),
+                Id = _repositorio is null ? GenerarId() : string.Empty,
                 Nombre = nombre.Trim(),
                 Apellido = apellido.Trim(),
                 Documento = documento.Trim(),
@@ -65,21 +65,28 @@ namespace biblioteca.Services
                 Activo = true
             };
 
+            if (_repositorio is not null)
+            {
+                usuario.Id = _repositorio.Crear(usuario);
+            }
+
             _usuarios.Add(usuario);
-            _repositorio?.Guardar(usuario);
             return (true, $"Usuario registrado con ID {usuario.Id}.", usuario);
         }
 
         /// <summary>Agrega un usuario ya construido (usado para la carga inicial de datos).</summary>
         public Usuario Agregar(Usuario usuario)
         {
-            if (string.IsNullOrWhiteSpace(usuario.Id))
+            if (_repositorio is not null)
+            {
+                usuario.Id = _repositorio.Crear(usuario);
+            }
+            else if (string.IsNullOrWhiteSpace(usuario.Id))
             {
                 usuario.Id = GenerarId();
             }
 
             _usuarios.Add(usuario);
-            _repositorio?.Guardar(usuario);
             return usuario;
         }
 
@@ -169,7 +176,7 @@ namespace biblioteca.Services
                 usuario.Apellido = nuevoApellido.Trim();
             }
 
-            _repositorio?.Guardar(usuario);
+            _repositorio?.Actualizar(usuario);
             return (true, $"Nombre actualizado a '{usuario.Nombre} {usuario.Apellido}'.");
         }
 
@@ -187,7 +194,7 @@ namespace biblioteca.Services
             }
 
             usuario.Telefono = nuevoTelefono.Trim();
-            _repositorio?.Guardar(usuario);
+            _repositorio?.Actualizar(usuario);
             return (true, $"Contacto actualizado a '{usuario.Telefono}'.");
         }
 
@@ -200,7 +207,7 @@ namespace biblioteca.Services
             }
 
             usuario.Activo = !usuario.Activo;
-            _repositorio?.Guardar(usuario);
+            _repositorio?.Actualizar(usuario);
             string estado = usuario.Activo ? "ACTIVO" : "INACTIVO";
             return (true, $"El usuario {usuario.Nombre} {usuario.Apellido} ahora está {estado}.");
         }
@@ -241,7 +248,7 @@ namespace biblioteca.Services
 
             foreach (Usuario usuario in _usuarios)
             {
-                _repositorio.Guardar(usuario);
+                _repositorio.Actualizar(usuario);
             }
         }
 
