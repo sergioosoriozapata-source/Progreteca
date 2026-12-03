@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.Linq;
 using Microsoft.Data.Sqlite;
 using biblioteca.Models;
 using biblioteca.Repositories;
@@ -118,22 +117,6 @@ namespace biblioteca.Services
         public IReadOnlyList<Libro> ObtenerOrdenadosPorAnio()
         {
             return _repositorio.ObtenerOrdenadosPorAnio();
-        }
-
-        public List<Libro> OrdenarPorTitulo(IEnumerable<Libro> libros)
-        {
-            return libros
-                .OrderBy(l => l.Titulo, StringComparer.CurrentCultureIgnoreCase)
-                .ThenBy(l => l.Anio)
-                .ToList();
-        }
-
-        public List<Libro> OrdenarPorAnio(IEnumerable<Libro> libros)
-        {
-            return libros
-                .OrderBy(l => l.Anio)
-                .ThenBy(l => l.Titulo, StringComparer.CurrentCultureIgnoreCase)
-                .ToList();
         }
 
         /// <summary>Busca por ISBN, título, autor, categoría o Id con SQL parametrizado.</summary>

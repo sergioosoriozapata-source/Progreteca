@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.Linq;
 using Microsoft.Data.Sqlite;
 using biblioteca.Models;
 using biblioteca.Repositories;
@@ -95,14 +94,6 @@ namespace biblioteca.Services
         public IReadOnlyList<Usuario> ObtenerOrdenadosPorNombre()
         {
             return _repositorio.ObtenerOrdenadosPorNombre();
-        }
-
-        public List<Usuario> OrdenarPorNombre(IEnumerable<Usuario> usuarios)
-        {
-            return usuarios
-                .OrderBy(u => u.Nombre, StringComparer.CurrentCultureIgnoreCase)
-                .ThenBy(u => u.Apellido, StringComparer.CurrentCultureIgnoreCase)
-                .ToList();
         }
 
         /// <summary>Busca por nombre, apellido, documento o Id con SQL parametrizado.</summary>
