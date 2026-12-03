@@ -38,11 +38,12 @@ namespace biblioteca.Services
         }
 
         /// <summary>Registra un libro nuevo y devuelve el objeto creado.</summary>
-        public Libro Registrar(string titulo, string autor, string categoria, int anio)
+        public Libro Registrar(string isbn, string titulo, string autor, string categoria, int anio)
         {
             Libro libro = new Libro
             {
                 Id = GenerarId(),
+                Isbn = isbn.Trim(),
                 Titulo = titulo.Trim(),
                 Autor = autor.Trim(),
                 Categoria = categoria.Trim(),
@@ -77,6 +78,22 @@ namespace biblioteca.Services
 
             return _libros.FirstOrDefault(l =>
                 string.Equals(l.Id, id.Trim(), StringComparison.OrdinalIgnoreCase));
+        }
+
+        public Libro? ObtenerPorIsbn(string isbn)
+        {
+            if (string.IsNullOrWhiteSpace(isbn))
+            {
+                return null;
+            }
+
+            return _libros.FirstOrDefault(l =>
+                string.Equals(l.Isbn, isbn.Trim(), StringComparison.OrdinalIgnoreCase));
+        }
+
+        public Libro? ObtenerPorIdOIsbn(string valor)
+        {
+            return ObtenerPorId(valor) ?? ObtenerPorIsbn(valor);
         }
 
         public List<Libro> ObtenerTodos()
@@ -139,6 +156,7 @@ namespace biblioteca.Services
             string c = criterio.Trim();
             return _libros.Where(l =>
                 l.Id.Contains(c, StringComparison.OrdinalIgnoreCase) ||
+                l.Isbn.Contains(c, StringComparison.OrdinalIgnoreCase) ||
                 l.Titulo.Contains(c, StringComparison.OrdinalIgnoreCase) ||
                 l.Autor.Contains(c, StringComparison.OrdinalIgnoreCase) ||
                 l.Categoria.Contains(c, StringComparison.OrdinalIgnoreCase)).ToList();

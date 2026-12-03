@@ -36,7 +36,7 @@ class Program
     static void InicializarPersistencia()
     {
         database = new Database();
-        database.Inicializar();
+        database.Initialize();
 
         LibroRepository libroRepository = new LibroRepository(database);
         UsuarioRepository usuarioRepository = new UsuarioRepository(database);
@@ -67,11 +67,11 @@ class Program
 
     static void SembrarDatos()
     {
-        libroService.Registrar("Cien años de soledad", "Gabriel García Márquez", "Realismo mágico", 1967);
-        libroService.Registrar("La vorágine", "José Eustasio Rivera", "Novela de la selva", 1924);
-        libroService.Registrar("María", "Jorge Isaacs", "Romanticismo", 1867);
-        libroService.Registrar("El olvido que seremos", "Héctor Abad Faciolince", "Memoria", 2006);
-        libroService.Registrar("Satanás", "Mario Mendoza", "Novela negra", 2002);
+        libroService.Registrar("978-84-376-0494-7", "Cien años de soledad", "Gabriel García Márquez", "Realismo mágico", 1967);
+        libroService.Registrar("978-958-30-0000-1", "La vorágine", "José Eustasio Rivera", "Novela de la selva", 1924);
+        libroService.Registrar("978-958-30-0001-8", "María", "Jorge Isaacs", "Romanticismo", 1867);
+        libroService.Registrar("978-958-42-0000-2", "El olvido que seremos", "Héctor Abad Faciolince", "Memoria", 2006);
+        libroService.Registrar("978-958-42-0001-9", "Satanás", "Mario Mendoza", "Novela negra", 2002);
 
         usuarioService.Registrar("Carlos", "Gómez", "1039485721", "3001234567");
         usuarioService.Registrar("María", "López", "1012938475", "3109876543");
@@ -298,12 +298,13 @@ class Program
     static void RegisterBook()
     {
         Titulo("1.1 REGISTRAR LIBRO");
+        string isbn = LeerTexto("ISBN: ");
         string titulo = LeerTexto("Título: ");
         string autor = LeerTexto("Autor: ");
         string categoria = LeerTexto("Categoría: ");
         int anio = LeerEntero("Año: ");
 
-        Libro libro = libroService.Registrar(titulo, autor, categoria, anio);
+        Libro libro = libroService.Registrar(isbn, titulo, autor, categoria, anio);
 
         Console.WriteLine($"\nOK: Libro registrado con ID {libro.Id}.");
         Console.WriteLine(libro.DetalleCompleto());
@@ -405,7 +406,7 @@ class Program
         Titulo("1.3 VER DETALLE DE LIBRO");
         string id = LeerTexto("Ingrese el ID/ISBN del libro: ");
 
-        Libro? libro = libroService.ObtenerPorId(id);
+        Libro? libro = libroService.ObtenerPorIdOIsbn(id);
         Console.WriteLine();
 
         if (libro is null)
@@ -1140,8 +1141,8 @@ class Program
     {
         Titulo("ESTRUCTURAS DE DATOS: ARRAY FIJO vs LIST DINÁMICA");
 
-        Libro libroA = new Libro("A001", "Cien años de soledad", "Gabriel García Márquez", "Realismo mágico", 1967);
-        Libro libroB = new Libro("A002", "La vorágine", "José Eustasio Rivera", "Novela de la selva", 1924);
+        Libro libroA = new Libro("A001", "978-84-376-0494-7", "Cien años de soledad", "Gabriel García Márquez", "Realismo mágico", 1967);
+        Libro libroB = new Libro("A002", "978-958-30-0000-1", "La vorágine", "José Eustasio Rivera", "Novela de la selva", 1924);
 
         // ARRAY: el tamaño se define al crearlo. Length no cambia con Add/Remove.
         Libro[] arreglo = new Libro[2];
@@ -1378,8 +1379,8 @@ class Program
     {
         Titulo("PRUEBAS DE MODELOS Y OBJETOS (EV07 POO)");
 
-        Libro libro1 = new Libro("X001", "Cien años de soledad", "Gabriel García Márquez", "Realismo Mágico", 1967);
-        Libro libro2 = new Libro("X002", "El coronel no tiene quien le escriba", "Gabriel García Márquez", "Novela", 1961);
+        Libro libro1 = new Libro("X001", "978-84-376-0494-7", "Cien años de soledad", "Gabriel García Márquez", "Realismo Mágico", 1967);
+        Libro libro2 = new Libro("X002", "978-958-00-0001-2", "El coronel no tiene quien le escriba", "Gabriel García Márquez", "Novela", 1961);
 
         Usuario usuario1 = new Usuario("XU01", "Carlos", "Gómez", "1039485721", "3001234567");
         Usuario usuario2 = new Usuario("XU02", "María", "López", "1012938475", "3109876543");
