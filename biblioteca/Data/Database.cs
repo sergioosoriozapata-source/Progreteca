@@ -6,7 +6,7 @@ namespace biblioteca.Data
 {
     /// <summary>
     /// Administra la ruta, la conexión y el esquema de la base de datos SQLite (EV10).
-    /// Por defecto guarda biblioteca.db en LocalApplicationData\Progreteca.
+    /// Por defecto guarda biblioteca.db en LocalApplicationData\Prograteca.
     /// </summary>
     public class Database
     {
@@ -18,7 +18,7 @@ namespace biblioteca.Data
         public Database()
             : this(Path.Combine(
                 Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-                "Progreteca",
+                "Prograteca",
                 "biblioteca.db"))
         {
         }
