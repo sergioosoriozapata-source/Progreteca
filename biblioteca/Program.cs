@@ -35,7 +35,7 @@ class Program
     /// <summary>Crea la base SQLite y conecta los repositorios con los servicios.</summary>
     static void InicializarPersistencia()
     {
-        database = new Database(System.IO.Path.Combine(Environment.CurrentDirectory, "biblioteca.db"));
+        database = new Database();
         database.Inicializar();
 
         LibroRepository libroRepository = new LibroRepository(database);

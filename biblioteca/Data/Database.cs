@@ -6,13 +6,21 @@ namespace biblioteca.Data
 {
     /// <summary>
     /// Administra la ruta, la conexión y el esquema de la base de datos SQLite (EV10).
-    /// Crea el archivo y las tablas la primera vez que se ejecuta el sistema.
+    /// Por defecto guarda biblioteca.db en LocalApplicationData\Progreteca.
     /// </summary>
     public class Database
     {
         private readonly string _connectionString;
 
         public string Ruta { get; }
+
+        public Database()
+            : this(Path.Combine(
+                Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                "Progreteca",
+                "biblioteca.db"))
+        {
+        }
 
         public Database(string ruta)
         {
@@ -26,27 +34,48 @@ namespace biblioteca.Data
 
             _connectionString = new SqliteConnectionStringBuilder
             {
-                DataSource = Ruta
+                DataSource = Ruta,
+                Mode = SqliteOpenMode.ReadWriteCreate,
+                ForeignKeys = true
             }.ToString();
         }
 
-        /// <summary>Abre una conexión nueva y activa las llaves foráneas.</summary>
+        /// <summary>
+        /// Devuelve una conexión abierta. Si la apertura o la configuración falla,
+        /// libera la conexión antes de relanzar la excepción.
+        /// </summary>
+        public SqliteConnection GetConnection()
+        {
+            SqliteConnection? conexion = null;
+
+            try
+            {
+                conexion = new SqliteConnection(_connectionString);
+                conexion.Open();
+
+                using SqliteCommand pragma = conexion.CreateCommand();
+                pragma.CommandText = "PRAGMA foreign_keys = ON;";
+                pragma.ExecuteNonQuery();
+
+                return conexion;
+            }
+            catch
+            {
+                conexion?.Dispose();
+                throw;
+            }
+        }
+
+        /// <summary>Alias conservado para el código existente.</summary>
         public SqliteConnection Abrir()
         {
-            SqliteConnection conexion = new SqliteConnection(_connectionString);
-            conexion.Open();
-
-            using SqliteCommand pragma = conexion.CreateCommand();
-            pragma.CommandText = "PRAGMA foreign_keys = ON;";
-            pragma.ExecuteNonQuery();
-
-            return conexion;
+            return GetConnection();
         }
 
         /// <summary>Crea las tablas Libros, Usuarios y Prestamos si no existen.</summary>
         public void Inicializar()
         {
-            using SqliteConnection conexion = Abrir();
+            using SqliteConnection conexion = GetConnection();
             using SqliteCommand comando = conexion.CreateCommand();
             comando.CommandText = @"
                 CREATE TABLE IF NOT EXISTS Libros (
