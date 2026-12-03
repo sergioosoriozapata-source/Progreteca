@@ -1,7 +1,9 @@
 ﻿using System;
 using System.Collections.Generic;
 using System.Linq;
+using Microsoft.Data.Sqlite;
 using biblioteca.Data;
+using biblioteca.Exceptions;
 using biblioteca.Models;
 using biblioteca.Repositories;
 using biblioteca.Services;
@@ -15,36 +17,55 @@ class Program
     static UsuarioService usuarioService = null!;
     static PrestamoService prestamoService = null!;
     static Database? database;
+    static LibroRepository? libroRepository;
+    static UsuarioRepository? usuarioRepository;
+    static PrestamoRepository? prestamoRepository;
 
-    static void Main(string[] args)
+    static int Main(string[] args)
     {
-        InicializarPersistencia();
-        CargarDatosIniciales();
-
-        // Modo no interactivo para demostraciones y pruebas automatizadas.
-        if (args.Any(a => a.Equals("--demo", StringComparison.OrdinalIgnoreCase)))
+        try
         {
-            RecorridoDemostracion(false);
-            GuardarTodo();
-            return;
-        }
+            Console.OutputEncoding = System.Text.Encoding.UTF8;
 
-        ShowMainMenu();
+            InicializarPersistencia();
+            CargarDatosIniciales();
+
+            // Modo no interactivo para demostraciones y verificaciones.
+            if (args.Any(a => a.Equals("--demo", StringComparison.OrdinalIgnoreCase)))
+            {
+                RecorridoDemostracion(false);
+                return 0;
+            }
+
+            ShowMainMenu();
+            return 0;
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine();
+            Console.WriteLine("ERROR CONTROLADO: la aplicación no se cerró de forma abrupta.");
+            Console.WriteLine($"Detalle: {ex.Message}");
+            return 1;
+        }
     }
 
     /// <summary>Crea la base SQLite y conecta los repositorios con los servicios.</summary>
     static void InicializarPersistencia()
     {
-        database = new Database(System.IO.Path.Combine(Environment.CurrentDirectory, "biblioteca.db"));
-        database.Inicializar();
+        database = new Database();
+        database.Initialize();
 
-        LibroRepository libroRepository = new LibroRepository(database);
-        UsuarioRepository usuarioRepository = new UsuarioRepository(database);
-        PrestamoRepository prestamoRepository = new PrestamoRepository(database, libroRepository, usuarioRepository);
+        LibroRepository libroRepo = new LibroRepository(database);
+        UsuarioRepository usuarioRepo = new UsuarioRepository(database);
+        PrestamoRepository prestamoRepo = new PrestamoRepository(database);
 
-        libroService = new LibroService(libroRepository);
-        usuarioService = new UsuarioService(usuarioRepository);
-        prestamoService = new PrestamoService(libroService, usuarioService, prestamoRepository);
+        libroRepository = libroRepo;
+        usuarioRepository = usuarioRepo;
+        prestamoRepository = prestamoRepo;
+
+        libroService = new LibroService(libroRepo);
+        usuarioService = new UsuarioService(usuarioRepo);
+        prestamoService = new PrestamoService(libroService, usuarioService, prestamoRepo);
     }
 
     // ==========================================
@@ -52,11 +73,7 @@ class Program
     // ==========================================
     static void CargarDatosIniciales()
     {
-        libroService.CargarDesdeRepositorio();
-        usuarioService.CargarDesdeRepositorio();
-        prestamoService.CargarDesdeRepositorio();
-
-        // Solo se siembra cuando la base está completamente vacía.
+        // Los servicios consultan SQLite; la siembra solo ocurre si todo está vacío.
         if (libroService.Total > 0 || usuarioService.Total > 0 || prestamoService.Total > 0)
         {
             return;
@@ -67,60 +84,71 @@ class Program
 
     static void SembrarDatos()
     {
-        libroService.Registrar("Cien años de soledad", "Gabriel García Márquez", "Realismo mágico", 1967);
-        libroService.Registrar("La vorágine", "José Eustasio Rivera", "Novela de la selva", 1924);
-        libroService.Registrar("María", "Jorge Isaacs", "Romanticismo", 1867);
-        libroService.Registrar("El olvido que seremos", "Héctor Abad Faciolince", "Memoria", 2006);
-        libroService.Registrar("Satanás", "Mario Mendoza", "Novela negra", 2002);
+        Libro libro1 = CrearLibroDemo("978-84-376-0494-7", "Cien años de soledad", "Gabriel García Márquez", "Realismo mágico", 1967);
+        Libro libro2 = CrearLibroDemo("978-958-30-0000-1", "La vorágine", "José Eustasio Rivera", "Novela de la selva", 1924);
+        Libro libro3 = CrearLibroDemo("978-958-30-0001-8", "María", "Jorge Isaacs", "Romanticismo", 1867);
+        CrearLibroDemo("978-958-42-0000-2", "El olvido que seremos", "Héctor Abad Faciolince", "Memoria", 2006);
+        CrearLibroDemo("978-958-42-0001-9", "Satanás", "Mario Mendoza", "Novela negra", 2002);
 
-        usuarioService.Registrar("Carlos", "Gómez", "1039485721", "3001234567");
-        usuarioService.Registrar("María", "López", "1012938475", "3109876543");
-        usuarioService.Registrar("Juan", "Ramírez", "1002345678", "3123456789");
+        Usuario usuario1 = CrearUsuarioDemo("Carlos", "Gómez", "1039485721", "3001234567");
+        Usuario usuario2 = CrearUsuarioDemo("María", "López", "1012938475", "3109876543");
+        CrearUsuarioDemo("Juan", "Ramírez", "1002345678", "3123456789");
 
-        Libro? libro1 = libroService.ObtenerPorId("L001");
-        Libro? libro2 = libroService.ObtenerPorId("L002");
-        Libro? libro3 = libroService.ObtenerPorId("L003");
-        Usuario? usuario1 = usuarioService.ObtenerPorId("U001");
-        Usuario? usuario2 = usuarioService.ObtenerPorId("U002");
+        DateTime ahora = DateTime.Now;
 
-        if (libro1 is not null && usuario1 is not null)
+        // 1 activo (dentro del plazo), 1 vencido (fecha límite superada) y 1 devuelto.
+        prestamoService.Agregar(new Prestamo
         {
-            libroService.MarcarPrestado(libro1.Id);
-            prestamoService.Agregar(new Prestamo
-            {
-                Id = prestamoService.GenerarId(),
-                LibroPrestado = libro1,
-                UsuarioPrestatario = usuario1,
-                FechaPrestamo = DateTime.Now.AddDays(-5),
-                Estado = EstadoPrestamo.Activo
-            });
+            LibroPrestado = libro1,
+            UsuarioPrestatario = usuario1,
+            FechaPrestamo = ahora.AddDays(-5),
+            FechaLimite = ahora.AddDays(-5 + Prestamo.PlazoDias),
+            Estado = EstadoPrestamo.Activo
+        });
+
+        prestamoService.Agregar(new Prestamo
+        {
+            LibroPrestado = libro2,
+            UsuarioPrestatario = usuario2,
+            FechaPrestamo = ahora.AddDays(-30),
+            FechaLimite = ahora.AddDays(-30 + Prestamo.PlazoDias),
+            Estado = EstadoPrestamo.Vencido
+        });
+
+        prestamoService.Agregar(new Prestamo
+        {
+            LibroPrestado = libro3,
+            UsuarioPrestatario = usuario1,
+            FechaPrestamo = ahora.AddDays(-40),
+            FechaLimite = ahora.AddDays(-40 + Prestamo.PlazoDias),
+            FechaDevolucion = ahora.AddDays(-10),
+            Estado = EstadoPrestamo.Devuelto
+        });
+    }
+
+    static Libro CrearLibroDemo(string isbn, string titulo, string autor, string categoria, int anio)
+    {
+        (bool exito, string mensaje, Libro? libro) = libroService.Registrar(isbn, titulo, autor, categoria, anio);
+
+        if (!exito || libro is null)
+        {
+            throw new InvalidOperationException($"No se pudo sembrar el libro '{titulo}': {mensaje}");
         }
 
-        if (libro2 is not null && usuario2 is not null)
+        return libro;
+    }
+
+    static Usuario CrearUsuarioDemo(string nombre, string apellido, string documento, string telefono)
+    {
+        (bool exito, string mensaje, Usuario? usuario) =
+            usuarioService.Registrar(nombre, apellido, documento, telefono);
+
+        if (!exito || usuario is null)
         {
-            libroService.MarcarPrestado(libro2.Id);
-            prestamoService.Agregar(new Prestamo
-            {
-                Id = prestamoService.GenerarId(),
-                LibroPrestado = libro2,
-                UsuarioPrestatario = usuario2,
-                FechaPrestamo = DateTime.Now.AddDays(-30),
-                Estado = EstadoPrestamo.Activo
-            });
+            throw new InvalidOperationException($"No se pudo sembrar el usuario '{nombre}': {mensaje}");
         }
 
-        if (libro3 is not null && usuario1 is not null)
-        {
-            prestamoService.Agregar(new Prestamo
-            {
-                Id = prestamoService.GenerarId(),
-                LibroPrestado = libro3,
-                UsuarioPrestatario = usuario1,
-                FechaPrestamo = DateTime.Now.AddDays(-40),
-                FechaDevolucion = DateTime.Now.AddDays(-10),
-                Estado = EstadoPrestamo.Devuelto
-            });
-        }
+        return usuario;
     }
 
     // ==========================================
@@ -221,7 +249,7 @@ class Program
             Console.WriteLine("2. Usuarios");
             Console.WriteLine("3. Préstamos");
             Console.WriteLine("4. Búsquedas, reportes y demostraciones");
-            Console.WriteLine("5. Guardar / Cargar datos");
+            Console.WriteLine("5. Persistencia SQLite (verificar / reiniciar)");
             Console.WriteLine("6. Pruebas de Modelos (EV07 POO)");
             Console.WriteLine("7. Salir");
             Console.Write("Seleccione una opción: ");
@@ -298,15 +326,21 @@ class Program
     static void RegisterBook()
     {
         Titulo("1.1 REGISTRAR LIBRO");
+        string isbn = LeerTexto("ISBN: ");
         string titulo = LeerTexto("Título: ");
         string autor = LeerTexto("Autor: ");
         string categoria = LeerTexto("Categoría: ");
         int anio = LeerEntero("Año: ");
 
-        Libro libro = libroService.Registrar(titulo, autor, categoria, anio);
+        (bool exito, string mensaje, Libro? libro) =
+            libroService.Registrar(isbn, titulo, autor, categoria, anio);
+        MostrarResultado(exito, mensaje);
 
-        Console.WriteLine($"\nOK: Libro registrado con ID {libro.Id}.");
-        Console.WriteLine(libro.DetalleCompleto());
+        if (exito && libro is not null)
+        {
+            Console.WriteLine(libro.DetalleCompleto());
+        }
+
         Pausa();
     }
 
@@ -383,7 +417,7 @@ class Program
         Pausa();
     }
 
-    static void ImprimirLibros(List<Libro> libros, string mensajeVacio, string etiquetaTotal)
+    static void ImprimirLibros(IReadOnlyList<Libro> libros, string mensajeVacio, string etiquetaTotal)
     {
         if (libros.Count == 0)
         {
@@ -405,7 +439,7 @@ class Program
         Titulo("1.3 VER DETALLE DE LIBRO");
         string id = LeerTexto("Ingrese el ID/ISBN del libro: ");
 
-        Libro? libro = libroService.ObtenerPorId(id);
+        Libro? libro = libroService.ObtenerPorIdOIsbn(id);
         Console.WriteLine();
 
         if (libro is null)
@@ -555,7 +589,7 @@ class Program
     static void ListUsers()
     {
         Titulo("2.2 LISTAR USUARIOS");
-        List<Usuario> usuarios = usuarioService.ObtenerTodos();
+        IReadOnlyList<Usuario> usuarios = usuarioService.ObtenerTodos();
 
         if (usuarios.Count == 0)
         {
@@ -577,7 +611,7 @@ class Program
     static void ListUsersSortedByName()
     {
         Titulo("2.3 LISTAR USUARIOS ORDENADOS POR NOMBRE");
-        List<Usuario> usuarios = usuarioService.ObtenerOrdenadosPorNombre();
+        IReadOnlyList<Usuario> usuarios = usuarioService.ObtenerOrdenadosPorNombre();
 
         Console.WriteLine("Orden aplicado: nombre completo (A-Z)\n");
 
@@ -612,7 +646,7 @@ class Program
         else
         {
             Console.WriteLine(usuario.DetalleCompleto());
-            List<Prestamo> prestamos = prestamoService.ObtenerPorUsuario(usuario.Id);
+            IReadOnlyList<Prestamo> prestamos = prestamoService.ObtenerPorUsuario(usuario.Id);
             Console.WriteLine($"Préstamos asociados: {prestamos.Count}");
         }
 
@@ -842,7 +876,7 @@ class Program
         Pausa();
     }
 
-    static void MostrarListaPrestamos(List<Prestamo> prestamos)
+    static void MostrarListaPrestamos(IReadOnlyList<Prestamo> prestamos)
     {
         if (prestamos.Count == 0)
         {
@@ -942,7 +976,7 @@ class Program
         Titulo("4.1 BUSCAR LIBRO");
         string criterio = LeerTexto("Título, autor, ID o categoría: ");
 
-        List<Libro> encontrados = libroService.Buscar(criterio);
+        IReadOnlyList<Libro> encontrados = libroService.Buscar(criterio);
         Console.WriteLine();
 
         if (encontrados.Count == 0)
@@ -966,7 +1000,7 @@ class Program
         Titulo("4.2 BUSCAR USUARIO");
         string criterio = LeerTexto("Nombre, ID o documento: ");
 
-        List<Usuario> encontrados = usuarioService.Buscar(criterio);
+        IReadOnlyList<Usuario> encontrados = usuarioService.Buscar(criterio);
         Console.WriteLine();
 
         if (encontrados.Count == 0)
@@ -1030,7 +1064,7 @@ class Program
             return;
         }
 
-        List<Prestamo> prestamos = prestamoService.ObtenerPorUsuario(usuario.Id);
+        IReadOnlyList<Prestamo> prestamos = prestamoService.ObtenerPorUsuario(usuario.Id);
         Console.WriteLine($"\nUsuario: {usuario.ResumenCorto()}");
         Console.WriteLine($"Préstamos activos: {prestamos.Count(p => p.EstadoEfectivo() == EstadoPrestamo.Activo)}");
         Console.WriteLine($"Préstamos cerrados: {prestamos.Count(p => p.EstadoEfectivo() == EstadoPrestamo.Devuelto)}");
@@ -1061,7 +1095,7 @@ class Program
             return;
         }
 
-        List<Prestamo> historial = prestamoService.ObtenerPorLibro(libro.Id);
+        IReadOnlyList<Prestamo> historial = prestamoService.ObtenerPorLibro(libro.Id);
         Console.WriteLine($"\nLibro: {libro.ResumenCorto()}");
         Console.WriteLine($"Estado: {(libro.Disponible ? "DISPONIBLE" : "PRESTADO")}");
         Console.WriteLine($"Historial de préstamos: {historial.Count}");
@@ -1077,7 +1111,7 @@ class Program
     static void ReportOverdue()
     {
         Titulo("4.3.3 REPORTE DE PRÉSTAMOS VENCIDOS");
-        List<Prestamo> vencidos = prestamoService.ObtenerVencidos();
+        IReadOnlyList<Prestamo> vencidos = prestamoService.ObtenerVencidos();
 
         if (vencidos.Count == 0)
         {
@@ -1140,8 +1174,8 @@ class Program
     {
         Titulo("ESTRUCTURAS DE DATOS: ARRAY FIJO vs LIST DINÁMICA");
 
-        Libro libroA = new Libro("A001", "Cien años de soledad", "Gabriel García Márquez", "Realismo mágico", 1967);
-        Libro libroB = new Libro("A002", "La vorágine", "José Eustasio Rivera", "Novela de la selva", 1924);
+        Libro libroA = new Libro("A001", "978-84-376-0494-7", "Cien años de soledad", "Gabriel García Márquez", "Realismo mágico", 1967);
+        Libro libroB = new Libro("A002", "978-958-30-0000-1", "La vorágine", "José Eustasio Rivera", "Novela de la selva", 1924);
 
         // ARRAY: el tamaño se define al crearlo. Length no cambia con Add/Remove.
         Libro[] arreglo = new Libro[2];
@@ -1196,11 +1230,18 @@ class Program
         Console.WriteLine("\nPréstamos:");
         MostrarListaPrestamos(prestamoService.ObtenerTodos());
 
-        Console.WriteLine("\n=== 2. BÚSQUEDAS ===");
+        Console.WriteLine("\n=== 2. BÚSQUEDAS EN SQLITE ===");
+        MostrarBusquedaLibros("978-84-376-0494-7");
+        MostrarBusquedaLibros("Cien");
         MostrarBusquedaLibros("García");
         MostrarBusquedaLibros("L002");
+        MostrarBusquedaLibrosPorEstado(true);
         MostrarBusquedaUsuarios("María");
+        MostrarBusquedaUsuarios("López");
         MostrarBusquedaUsuarios("1012938475");
+        MostrarBusquedaUsuariosPorEstado(true);
+        MostrarBusquedaPrestamos("La vorágine", null);
+        MostrarBusquedaPrestamos(string.Empty, "Vencido");
 
         Console.WriteLine("\n=== 3. ORDENAMIENTOS ===");
         Console.WriteLine("Libros por título (A-Z):");
@@ -1212,14 +1253,21 @@ class Program
         Console.WriteLine("\nPréstamos por fecha de vencimiento:");
         MostrarListaPrestamos(prestamoService.ObtenerOrdenadosPorFechaVencimiento());
 
-        Console.WriteLine("\n=== 4. ESTADÍSTICAS ===");
+        Console.WriteLine("\n=== 4. ESTADÍSTICAS Y KPIs (COUNT/AVG EN SQL) ===");
         ImprimirResumenGeneral();
 
-        Console.WriteLine("\n=== 5. ARRAY vs LIST ===");
+        Console.WriteLine("\n=== 5. TRANSACCIÓN PRÉSTAMO / DEVOLUCIÓN Y KPIs ANTES-DESPUÉS ===");
+        DemostrarTransaccionKpis();
+
+        Console.WriteLine("\n=== 6. VALIDACIONES Y RESTRICCIONES SQLITE ===");
+        DemostrarRestricciones();
+
+        Console.WriteLine("\n=== 7. ARRAY vs LIST ===");
         DemoArrayVsList(false);
 
         Console.WriteLine("\n=== FIN DEL RECORRIDO ===");
         Console.WriteLine($"Datos persistidos en SQLite: {database?.Ruta}");
+        Console.WriteLine("Ejecute de nuevo el programa para comprobar que los datos siguen ahí.");
 
         if (pausar)
         {
@@ -1229,8 +1277,19 @@ class Program
 
     static void MostrarBusquedaLibros(string criterio)
     {
-        List<Libro> encontrados = libroService.Buscar(criterio);
+        IReadOnlyList<Libro> encontrados = libroService.Buscar(criterio);
         Console.WriteLine($"Búsqueda de libros por '{criterio}': {encontrados.Count} coincidencia(s)");
+
+        foreach (Libro libro in encontrados)
+        {
+            Console.WriteLine($"  {libro.ResumenCorto()}");
+        }
+    }
+
+    static void MostrarBusquedaLibrosPorEstado(bool disponible)
+    {
+        IReadOnlyList<Libro> encontrados = libroService.BuscarPorEstado(disponible);
+        Console.WriteLine($"Búsqueda de libros por estado '{(disponible ? "Disponible" : "Prestado")}': {encontrados.Count} coincidencia(s)");
 
         foreach (Libro libro in encontrados)
         {
@@ -1240,7 +1299,7 @@ class Program
 
     static void MostrarBusquedaUsuarios(string criterio)
     {
-        List<Usuario> encontrados = usuarioService.Buscar(criterio);
+        IReadOnlyList<Usuario> encontrados = usuarioService.Buscar(criterio);
         Console.WriteLine($"Búsqueda de usuarios por '{criterio}': {encontrados.Count} coincidencia(s)");
 
         foreach (Usuario usuario in encontrados)
@@ -1249,7 +1308,241 @@ class Program
         }
     }
 
-    static void ImprimirUsuarios(List<Usuario> usuarios)
+    static void MostrarBusquedaUsuariosPorEstado(bool activo)
+    {
+        IReadOnlyList<Usuario> encontrados = usuarioService.BuscarPorEstado(activo);
+        Console.WriteLine($"Búsqueda de usuarios por estado '{(activo ? "Activo" : "Inactivo")}': {encontrados.Count} coincidencia(s)");
+
+        foreach (Usuario usuario in encontrados)
+        {
+            Console.WriteLine($"  {usuario.ResumenCorto()}");
+        }
+    }
+
+    static void MostrarBusquedaPrestamos(string criterio, string? estado)
+    {
+        IReadOnlyList<Prestamo> encontrados = prestamoService.Buscar(criterio, estado);
+        string filtro = string.IsNullOrWhiteSpace(estado)
+            ? $"'{criterio}'"
+            : $"criterio '{criterio}' y estado '{estado}'";
+        Console.WriteLine($"Búsqueda de préstamos por {filtro}: {encontrados.Count} coincidencia(s)");
+
+        foreach (Prestamo prestamo in encontrados)
+        {
+            Console.WriteLine($"  {prestamo.ResumenCorto()}");
+        }
+    }
+
+    static void MostrarKpisSql()
+    {
+        Console.WriteLine($"  [SQL COUNT] Libros: {libroService.Total} | Disponibles: {libroService.TotalDisponibles} | Prestados: {libroService.TotalPrestados}");
+        Console.WriteLine($"  [SQL COUNT] Usuarios: {usuarioService.Total} | Activos: {usuarioService.TotalActivos} | Inactivos: {usuarioService.TotalInactivos}");
+        Console.WriteLine($"  [SQL COUNT] Préstamos: {prestamoService.Total} | Activos: {prestamoService.TotalActivos} | Vencidos: {prestamoService.TotalVencidos} | Devueltos: {prestamoService.TotalCerrados}");
+        Console.WriteLine($"  [SQL AVG]   Promedio días devueltos: {prestamoService.PromedioDiasPrestamo():F2}");
+    }
+
+    /// <summary>
+    /// Crea un préstamo real y lo devuelve en la misma ejecución para comparar
+    /// los KPIs antes y después. Al final elimina el préstamo temporal para que
+    /// la demostración sea repetible.
+    /// </summary>
+    static void DemostrarTransaccionKpis()
+    {
+        Libro? libro = libroService.ObtenerDisponibles().FirstOrDefault();
+        Usuario? usuario = usuarioService.ObtenerTodos()
+            .FirstOrDefault(u => u.Activo && u.Documento == "1002345678")
+            ?? usuarioService.ObtenerTodos().FirstOrDefault(u => u.Activo);
+
+        if (libro is null || usuario is null)
+        {
+            Console.WriteLine("No hay un libro disponible o un usuario activo para la demostración.");
+            return;
+        }
+
+        Console.WriteLine($"Libro: {libro.ResumenCorto()}");
+        Console.WriteLine($"Usuario: {usuario.ResumenCorto()}");
+        Console.WriteLine("\nKPI ANTES DEL PRÉSTAMO:");
+        MostrarKpisSql();
+
+        (bool exito, string mensaje, Prestamo? prestamo) =
+            prestamoService.Crear(libro.Id, usuario.Documento);
+        MostrarResultado(exito, mensaje);
+
+        if (!exito || prestamo is null)
+        {
+            return;
+        }
+
+        Console.WriteLine("\nKPI DESPUÉS DE CREAR EL PRÉSTAMO (transacción confirmada):");
+        MostrarKpisSql();
+        Console.WriteLine($"  Estado del libro en SQLite: {libroService.ObtenerPorId(libro.Id)?.Disponible}");
+
+        (bool devuelto, string mensajeDevolucion) =
+            prestamoService.RegistrarDevolucion(prestamo.Id);
+        MostrarResultado(devuelto, mensajeDevolucion);
+
+        Console.WriteLine("\nKPI DESPUÉS DE DEVOLVER EL LIBRO (transacción confirmada):");
+        MostrarKpisSql();
+        Console.WriteLine($"  Estado del libro en SQLite: {libroService.ObtenerPorId(libro.Id)?.Disponible}");
+
+        (bool eliminado, string mensajeEliminacion) =
+            prestamoService.Eliminar(prestamo.Id);
+        Console.WriteLine(eliminado
+            ? $"Limpieza de la demostración: {mensajeEliminacion}"
+            : $"No se pudo limpiar el préstamo temporal: {mensajeEliminacion}");
+    }
+
+    /// <summary>
+    /// Muestra validaciones de negocio y restricciones reales de SQLite:
+    /// año inválido, ISBN/documento duplicados, CHECK de booleanos y estados.
+    /// </summary>
+    static void DemostrarRestricciones()
+    {
+        (bool exitoAnio, string mensajeAnio, _) =
+            libroService.Registrar("TEST-ANIO", "Año inválido", "Prueba", "Prueba", 0);
+        Console.WriteLine($"Año fuera de rango -> {(exitoAnio ? "ERROR" : "RECHAZADO")}: {mensajeAnio}");
+
+        Libro? existente = libroService.ObtenerTodos().FirstOrDefault();
+        if (existente is not null)
+        {
+            (bool exitoIsbn, string mensajeIsbn, _) = libroService.Registrar(
+                existente.Isbn,
+                "ISBN duplicado",
+                "Prueba",
+                "Prueba",
+                2024);
+            Console.WriteLine($"ISBN duplicado -> {(exitoIsbn ? "ERROR" : "RECHAZADO")}: {mensajeIsbn}");
+
+            try
+            {
+                libroRepository!.Crear(new Libro
+                {
+                    Isbn = existente.Isbn,
+                    Titulo = "Intento directo",
+                    Autor = "Prueba",
+                    Categoria = "Prueba",
+                    Anio = 2024,
+                    Disponible = true
+                });
+                Console.WriteLine("ERROR: SQLite permitió un ISBN duplicado.");
+            }
+            catch (SqliteException ex) when (ex.SqliteErrorCode == 19)
+            {
+                Console.WriteLine($"SQLite (código 19) rechazó el ISBN duplicado: {ex.Message}");
+            }
+        }
+
+        Usuario? usuario = usuarioService.ObtenerTodos().FirstOrDefault();
+        if (usuario is not null)
+        {
+            (bool exitoDoc, string mensajeDoc, _) = usuarioService.Registrar(
+                "Prueba",
+                "Documento duplicado",
+                usuario.Documento,
+                "3000000000");
+            Console.WriteLine($"Documento duplicado -> {(exitoDoc ? "ERROR" : "RECHAZADO")}: {mensajeDoc}");
+
+            try
+            {
+                usuarioRepository!.Crear(new Usuario
+                {
+                    Nombre = "Intento",
+                    Apellido = "Directo",
+                    Documento = usuario.Documento,
+                    Telefono = "3000000000",
+                    Activo = true
+                });
+                Console.WriteLine("ERROR: SQLite permitió un documento duplicado.");
+            }
+            catch (SqliteException ex) when (ex.SqliteErrorCode == 19)
+            {
+                Console.WriteLine($"SQLite (código 19) rechazó el documento duplicado: {ex.Message}");
+            }
+        }
+
+        ProbarCheckSql(
+            "Año 0 insertado directamente",
+            @"INSERT INTO libros (id, isbn, titulo, autor, categoria, anio, disponible)
+              VALUES ('X001', 'TEST-ANIO-SQL', 'Prueba', 'Prueba', 'Prueba', 0, 1);");
+
+        ProbarCheckSql(
+            "Booleano disponible = 2",
+            @"INSERT INTO libros (id, isbn, titulo, autor, categoria, anio, disponible)
+              VALUES ('X002', 'TEST-BOOL', 'Prueba', 'Prueba', 'Prueba', 2024, 2);");
+
+        ProbarCheckSql(
+            "Estado de préstamo 'Perdido'",
+            @"INSERT INTO prestamos (id, libro_id, usuario_id, fecha_prestamo, fecha_limite, estado)
+              VALUES ('X003',
+                      (SELECT id FROM libros LIMIT 1),
+                      (SELECT id FROM usuarios LIMIT 1),
+                      '2026-01-01T00:00:00.0000000',
+                      '2026-01-15T00:00:00.0000000',
+                      'Perdido');");
+
+        DemostrarRollback();
+    }
+
+    /// <summary>Ejecuta un INSERT que debe violar un CHECK y muestra el error real.</summary>
+    static void ProbarCheckSql(string descripcion, string sql)
+    {
+        try
+        {
+            using SqliteConnection conexion = database!.GetConnection();
+            using SqliteCommand comando = conexion.CreateCommand();
+            comando.CommandText = sql;
+            comando.ExecuteNonQuery();
+            Console.WriteLine($"ERROR: SQLite permitió un valor inválido ({descripcion}).");
+        }
+        catch (SqliteException ex) when (ex.SqliteErrorCode == 19)
+        {
+            Console.WriteLine($"{descripcion} -> RECHAZADO por CHECK (código 19): {ex.Message}");
+        }
+    }
+
+    /// <summary>
+    /// Intenta prestar un libro ya prestado a través del repositorio para forzar
+    /// el Rollback de la transacción y comprobar que no quedan datos parciales.
+    /// </summary>
+    static void DemostrarRollback()
+    {
+        Libro? prestado = libroService.ObtenerPrestados().FirstOrDefault();
+        Usuario? usuario = usuarioService.ObtenerTodos().FirstOrDefault(u => u.Activo);
+
+        if (prestado is null || usuario is null)
+        {
+            Console.WriteLine("Rollback: no hay un libro prestado para la prueba.");
+            return;
+        }
+
+        int prestamosAntes = prestamoService.Total;
+        int disponiblesAntes = libroService.TotalDisponibles;
+
+        try
+        {
+            prestamoRepository!.CrearPrestamo(new Prestamo
+            {
+                LibroPrestado = prestado,
+                UsuarioPrestatario = usuario,
+                FechaPrestamo = DateTime.Now,
+                FechaLimite = DateTime.Now.AddDays(Prestamo.PlazoDias),
+                Estado = EstadoPrestamo.Activo
+            });
+            Console.WriteLine("ERROR: la transacción permitió prestar un libro no disponible.");
+        }
+        catch (LibroNoDisponibleException ex)
+        {
+            Console.WriteLine($"Rollback verificado -> {ex.Message}");
+            Console.WriteLine($"  Préstamos antes/después: {prestamosAntes}/{prestamoService.Total}");
+            Console.WriteLine($"  Disponibles antes/después: {disponiblesAntes}/{libroService.TotalDisponibles}");
+        }
+        catch (SqliteException ex) when (ex.SqliteErrorCode == 19)
+        {
+            Console.WriteLine($"Rollback verificado por restricción SQLite: {ex.Message}");
+        }
+    }
+
+    static void ImprimirUsuarios(IReadOnlyList<Usuario> usuarios)
     {
         if (usuarios.Count == 0)
         {
@@ -1290,12 +1583,11 @@ class Program
         bool volver = false;
         while (!volver)
         {
-            Titulo("GUARDAR / CARGAR DATOS (SQLITE)");
+            Titulo("PERSISTENCIA SQLITE");
             Console.WriteLine($"Archivo: {database?.Ruta}");
-            Console.WriteLine("1. Guardar cambios en SQLite");
-            Console.WriteLine("2. Recargar desde SQLite");
-            Console.WriteLine("3. Reiniciar datos de demostración");
-            Console.WriteLine("4. Volver al menú principal");
+            Console.WriteLine("1. Verificar persistencia (consulta SQLite)");
+            Console.WriteLine("2. Reiniciar datos de demostración");
+            Console.WriteLine("3. Volver al menú principal");
             Console.Write("Seleccione una opción: ");
 
             string? input = Console.ReadLine();
@@ -1303,10 +1595,9 @@ class Program
             {
                 switch (opcion)
                 {
-                    case 1: SaveData(); break;
-                    case 2: LoadData(); break;
-                    case 3: ResetData(); break;
-                    case 4: volver = true; break;
+                    case 1: VerifyData(); break;
+                    case 2: ResetData(); break;
+                    case 3: volver = true; break;
                     default:
                         Console.WriteLine("\nOpción no válida.");
                         EsperarTecla();
@@ -1316,31 +1607,28 @@ class Program
         }
     }
 
-    static void SaveData()
+    /// <summary>
+    /// Los servicios escriben directamente en SQLite. Esta opción vuelve a
+    /// consultar la base para demostrar que no existe una copia en memoria.
+    /// </summary>
+    static void VerifyData()
     {
-        Titulo("5.1 GUARDAR DATOS EN SQLITE");
-        GuardarTodo();
-        Console.WriteLine($"Base de datos: {database?.Ruta}");
-        Console.WriteLine($"Guardados: {libroService.Total} libros, {usuarioService.Total} usuarios y {prestamoService.Total} préstamos.");
-        Console.WriteLine("Los datos quedan disponibles para la próxima ejecución.");
-        Pausa();
-    }
+        Titulo("5.1 VERIFICAR PERSISTENCIA EN SQLITE");
 
-    static void LoadData()
-    {
-        Titulo("5.2 CARGAR DATOS DESDE SQLITE");
-        libroService.CargarDesdeRepositorio();
-        usuarioService.CargarDesdeRepositorio();
-        prestamoService.CargarDesdeRepositorio();
+        IReadOnlyList<Libro> libros = libroService.ObtenerTodos();
+        IReadOnlyList<Usuario> usuarios = usuarioService.ObtenerTodos();
+        IReadOnlyList<Prestamo> prestamos = prestamoService.ObtenerTodos();
 
         Console.WriteLine($"Base de datos: {database?.Ruta}");
-        Console.WriteLine($"Cargados: {libroService.Total} libros, {usuarioService.Total} usuarios y {prestamoService.Total} préstamos.");
+        Console.WriteLine($"Consultados: {libros.Count} libros, {usuarios.Count} usuarios y {prestamos.Count} préstamos.");
+        Console.WriteLine("Los datos se leen de las tablas libros, usuarios y prestamos.");
+        Console.WriteLine("Cada operación del menú se guarda automáticamente; no hay una colección en memoria.");
         Pausa();
     }
 
     static void ResetData()
     {
-        Titulo("5.3 REINICIAR DATOS DE DEMOSTRACIÓN");
+        Titulo("5.2 REINICIAR DATOS DE DEMOSTRACIÓN");
         Console.Write("¿Borrar la base y volver a los datos de demostración? (S/N): ");
         string? confirm = Console.ReadLine();
 
@@ -1363,14 +1651,6 @@ class Program
         Pausa();
     }
 
-    /// <summary>Persiste explícitamente todas las colecciones en SQLite.</summary>
-    static void GuardarTodo()
-    {
-        libroService.GuardarEnRepositorio();
-        usuarioService.GuardarEnRepositorio();
-        prestamoService.GuardarEnRepositorio();
-    }
-
     // ==========================================
     // EV07 - PRUEBAS DE OBJETOS Y MODELOS POO
     // ==========================================
@@ -1378,8 +1658,8 @@ class Program
     {
         Titulo("PRUEBAS DE MODELOS Y OBJETOS (EV07 POO)");
 
-        Libro libro1 = new Libro("X001", "Cien años de soledad", "Gabriel García Márquez", "Realismo Mágico", 1967);
-        Libro libro2 = new Libro("X002", "El coronel no tiene quien le escriba", "Gabriel García Márquez", "Novela", 1961);
+        Libro libro1 = new Libro("X001", "978-84-376-0494-7", "Cien años de soledad", "Gabriel García Márquez", "Realismo Mágico", 1967);
+        Libro libro2 = new Libro("X002", "978-958-00-0001-2", "El coronel no tiene quien le escriba", "Gabriel García Márquez", "Novela", 1961);
 
         Usuario usuario1 = new Usuario("XU01", "Carlos", "Gómez", "1039485721", "3001234567");
         Usuario usuario2 = new Usuario("XU02", "María", "López", "1012938475", "3109876543");
@@ -1418,20 +1698,10 @@ class Program
     static bool ConfirmExitAndSave()
     {
         Titulo("SALIR");
-        Console.Write("¿Desea guardar los cambios antes de salir? (S/N): ");
-        string? respuesta = Console.ReadLine();
-
-        if (respuesta?.Trim().ToUpper() == "S")
-        {
-            GuardarTodo();
-            Console.WriteLine($"Datos guardados en {database?.Ruta}");
-        }
-        else
-        {
-            Console.WriteLine("No se realizó un guardado adicional. Los cambios ya se sincronizan con SQLite.");
-        }
-
-        Console.WriteLine("Saliendo del sistema. ¡Hasta luego!");
+        Console.WriteLine("Los cambios ya están persistidos en SQLite; no hay una colección en memoria.");
+        Console.WriteLine($"Base de datos: {database?.Ruta}");
+        Console.WriteLine($"Libros: {libroService.Total} | Usuarios: {usuarioService.Total} | Préstamos: {prestamoService.Total}");
+        Console.WriteLine("\nSaliendo del sistema. ¡Hasta luego!");
         EsperarTecla();
         return true;
     }

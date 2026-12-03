@@ -1,44 +1,35 @@
 using System;
 using System.Collections.Generic;
-using System.Linq;
+using Microsoft.Data.Sqlite;
 using biblioteca.Models;
 using biblioteca.Repositories;
 
 namespace biblioteca.Services
 {
     /// <summary>
-    /// Capa de servicios para la gestión de usuarios usando List&lt;Usuario&gt;.
-    /// Centraliza registro, consulta, actualización, activación/desactivación,
-    /// búsqueda y eliminación de usuarios. Si recibe un repositorio,
-    /// sincroniza cada cambio con SQLite (EV10).
+    /// Reglas de negocio de usuarios. Cada consulta se resuelve contra SQLite;
+    /// no se conserva ninguna colección en memoria.
     /// </summary>
     public class UsuarioService
     {
-        private readonly List<Usuario> _usuarios = new List<Usuario>();
-        private readonly IUsuarioRepository? _repositorio;
-        private int _consecutivo = 1;
-
-        public UsuarioService()
-        {
-        }
+        private readonly IUsuarioRepository _repositorio;
 
         public UsuarioService(IUsuarioRepository repositorio)
         {
-            _repositorio = repositorio;
+            _repositorio = repositorio
+                ?? throw new ArgumentNullException(nameof(repositorio));
         }
 
-        public IReadOnlyList<Usuario> Usuarios => _usuarios;
-        public int Total => _usuarios.Count;
-        public int TotalActivos => _usuarios.Count(u => u.Activo);
-        public int TotalInactivos => _usuarios.Count(u => !u.Activo);
+        // KPIs resueltos con COUNT(*) y ExecuteScalar en SQLite.
+        public int Total => _repositorio.Contar();
+        public int TotalActivos => _repositorio.ContarActivos();
+        public int TotalInactivos => _repositorio.ContarInactivos();
 
-        public string GenerarId()
-        {
-            return $"U{_consecutivo++:D3}";
-        }
-
-        /// <summary>Registra un usuario nuevo y devuelve el objeto creado.</summary>
-        public (bool exito, string mensaje, Usuario? usuario) Registrar(string nombre, string apellido, string documento, string telefono)
+        public (bool exito, string mensaje, Usuario? usuario) Registrar(
+            string nombre,
+            string apellido,
+            string documento,
+            string telefono)
         {
             if (string.IsNullOrWhiteSpace(nombre) || string.IsNullOrWhiteSpace(apellido))
             {
@@ -50,14 +41,13 @@ namespace biblioteca.Services
                 return (false, "El documento es obligatorio.", null);
             }
 
-            if (ObtenerPorDocumento(documento) is not null)
+            if (_repositorio.ObtenerPorDocumento(documento) is not null)
             {
-                return (false, $"Ya existe un usuario con el documento {documento}.", null);
+                return (false, $"Ya existe un usuario con el documento {documento.Trim()}.", null);
             }
 
             Usuario usuario = new Usuario
             {
-                Id = GenerarId(),
                 Nombre = nombre.Trim(),
                 Apellido = apellido.Trim(),
                 Documento = documento.Trim(),
@@ -65,92 +55,63 @@ namespace biblioteca.Services
                 Activo = true
             };
 
-            _usuarios.Add(usuario);
-            _repositorio?.Guardar(usuario);
-            return (true, $"Usuario registrado con ID {usuario.Id}.", usuario);
-        }
-
-        /// <summary>Agrega un usuario ya construido (usado para la carga inicial de datos).</summary>
-        public Usuario Agregar(Usuario usuario)
-        {
-            if (string.IsNullOrWhiteSpace(usuario.Id))
+            try
             {
-                usuario.Id = GenerarId();
+                usuario.Id = _repositorio.Crear(usuario);
+                return (true, $"Usuario registrado con ID {usuario.Id}.", usuario);
             }
-
-            _usuarios.Add(usuario);
-            _repositorio?.Guardar(usuario);
-            return usuario;
+            catch (SqliteException ex) when (ex.SqliteErrorCode == 19)
+            {
+                return (false, ErrorSqlite.Describir(ex), null);
+            }
         }
 
         public Usuario? ObtenerPorId(string id)
         {
-            if (string.IsNullOrWhiteSpace(id))
-            {
-                return null;
-            }
-
-            return _usuarios.FirstOrDefault(u =>
-                string.Equals(u.Id, id.Trim(), StringComparison.OrdinalIgnoreCase));
+            return string.IsNullOrWhiteSpace(id)
+                ? null
+                : _repositorio.ObtenerPorId(id.Trim());
         }
 
         public Usuario? ObtenerPorDocumento(string documento)
         {
-            if (string.IsNullOrWhiteSpace(documento))
-            {
-                return null;
-            }
-
-            return _usuarios.FirstOrDefault(u =>
-                string.Equals(u.Documento, documento.Trim(), StringComparison.OrdinalIgnoreCase));
+            return string.IsNullOrWhiteSpace(documento)
+                ? null
+                : _repositorio.ObtenerPorDocumento(documento.Trim());
         }
 
-        /// <summary>Busca un usuario por ID o por documento.</summary>
         public Usuario? ObtenerPorIdODocumento(string valor)
         {
             return ObtenerPorId(valor) ?? ObtenerPorDocumento(valor);
         }
 
-        public List<Usuario> ObtenerTodos()
+        public IReadOnlyList<Usuario> ObtenerTodos()
         {
-            return _usuarios.ToList();
+            return _repositorio.ObtenerTodos();
         }
 
-        /// <summary>Devuelve los usuarios ordenados por nombre y apellido (4.2).</summary>
-        public List<Usuario> ObtenerOrdenadosPorNombre()
+        /// <summary>Listado ordenado por nombre con ORDER BY en SQLite (4.2).</summary>
+        public IReadOnlyList<Usuario> ObtenerOrdenadosPorNombre()
         {
-            return OrdenarPorNombre(_usuarios);
+            return _repositorio.ObtenerOrdenadosPorNombre();
         }
 
-        /// <summary>
-        /// Ordena cualquier colección de usuarios por nombre y apellido.
-        /// Método reutilizable para listados filtrados o reportes (4.2).
-        /// </summary>
-        public List<Usuario> OrdenarPorNombre(IEnumerable<Usuario> usuarios)
+        /// <summary>Busca por nombre, apellido, documento o Id con SQL parametrizado.</summary>
+        public IReadOnlyList<Usuario> Buscar(string criterio)
         {
-            return usuarios
-                .OrderBy(u => u.Nombre, StringComparer.CurrentCultureIgnoreCase)
-                .ThenBy(u => u.Apellido, StringComparer.CurrentCultureIgnoreCase)
-                .ToList();
+            return _repositorio.Buscar(criterio);
         }
 
-        public List<Usuario> Buscar(string criterio)
+        /// <summary>Filtra por estado activo/inactivo directamente en SQLite.</summary>
+        public IReadOnlyList<Usuario> BuscarPorEstado(bool activo)
         {
-            if (string.IsNullOrWhiteSpace(criterio))
-            {
-                return new List<Usuario>();
-            }
-
-            string c = criterio.Trim();
-            return _usuarios.Where(u =>
-                u.Id.Contains(c, StringComparison.OrdinalIgnoreCase) ||
-                u.Documento.Contains(c, StringComparison.OrdinalIgnoreCase) ||
-                u.Nombre.Contains(c, StringComparison.OrdinalIgnoreCase) ||
-                u.Apellido.Contains(c, StringComparison.OrdinalIgnoreCase) ||
-                $"{u.Nombre} {u.Apellido}".Contains(c, StringComparison.OrdinalIgnoreCase)).ToList();
+            return _repositorio.BuscarPorEstado(activo);
         }
 
-        public (bool exito, string mensaje) ActualizarNombre(string id, string nuevoNombre, string nuevoApellido)
+        public (bool exito, string mensaje) ActualizarNombre(
+            string id,
+            string nuevoNombre,
+            string nuevoApellido)
         {
             Usuario? usuario = ObtenerPorId(id);
             if (usuario is null)
@@ -169,8 +130,7 @@ namespace biblioteca.Services
                 usuario.Apellido = nuevoApellido.Trim();
             }
 
-            _repositorio?.Guardar(usuario);
-            return (true, $"Nombre actualizado a '{usuario.Nombre} {usuario.Apellido}'.");
+            return GuardarCambios(usuario, $"Nombre actualizado a '{usuario.Nombre} {usuario.Apellido}'.");
         }
 
         public (bool exito, string mensaje) ActualizarContacto(string id, string nuevoTelefono)
@@ -187,8 +147,7 @@ namespace biblioteca.Services
             }
 
             usuario.Telefono = nuevoTelefono.Trim();
-            _repositorio?.Guardar(usuario);
-            return (true, $"Contacto actualizado a '{usuario.Telefono}'.");
+            return GuardarCambios(usuario, $"Contacto actualizado a '{usuario.Telefono}'.");
         }
 
         public (bool exito, string mensaje) CambiarEstado(string id)
@@ -200,9 +159,10 @@ namespace biblioteca.Services
             }
 
             usuario.Activo = !usuario.Activo;
-            _repositorio?.Guardar(usuario);
             string estado = usuario.Activo ? "ACTIVO" : "INACTIVO";
-            return (true, $"El usuario {usuario.Nombre} {usuario.Apellido} ahora está {estado}.");
+            return GuardarCambios(
+                usuario,
+                $"El usuario {usuario.Nombre} {usuario.Apellido} ahora está {estado}.");
         }
 
         public (bool exito, string mensaje) Eliminar(string id)
@@ -213,58 +173,35 @@ namespace biblioteca.Services
                 return (false, "No existe un usuario con ese ID.");
             }
 
-            _usuarios.Remove(usuario);
-            _repositorio?.Eliminar(usuario.Id);
-            return (true, $"Usuario '{usuario.Nombre} {usuario.Apellido}' eliminado correctamente.");
-        }
-
-        /// <summary>Carga los usuarios almacenados en SQLite dentro de la colección en memoria.</summary>
-        public void CargarDesdeRepositorio()
-        {
-            if (_repositorio is null)
+            try
             {
-                return;
+                return _repositorio.Eliminar(usuario.Id)
+                    ? (true, $"Usuario '{usuario.Nombre} {usuario.Apellido}' eliminado correctamente.")
+                    : (false, "No se pudo eliminar el usuario porque ya no existe.");
             }
-
-            _usuarios.Clear();
-            _usuarios.AddRange(_repositorio.ObtenerTodos());
-            _consecutivo = CalcularSiguienteConsecutivo(_usuarios.Select(u => u.Id));
-        }
-
-        /// <summary>Persiste todos los usuarios en memoria (útil para guardado explícito).</summary>
-        public void GuardarEnRepositorio()
-        {
-            if (_repositorio is null)
+            catch (SqliteException ex) when (ex.SqliteErrorCode == 19)
             {
-                return;
-            }
-
-            foreach (Usuario usuario in _usuarios)
-            {
-                _repositorio.Guardar(usuario);
+                return (false, ErrorSqlite.Describir(ex));
             }
         }
 
         public void Limpiar()
         {
-            _usuarios.Clear();
-            _consecutivo = 1;
-            _repositorio?.Limpiar();
+            _repositorio.Limpiar();
         }
 
-        private static int CalcularSiguienteConsecutivo(IEnumerable<string> ids)
+        private (bool exito, string mensaje) GuardarCambios(Usuario usuario, string mensajeExito)
         {
-            int maximo = 0;
-
-            foreach (string id in ids)
+            try
             {
-                if (id.Length > 1 && int.TryParse(id.Substring(1), out int numero) && numero > maximo)
-                {
-                    maximo = numero;
-                }
+                return _repositorio.Actualizar(usuario)
+                    ? (true, mensajeExito)
+                    : (false, "No se encontró el registro para actualizar.");
             }
-
-            return maximo + 1;
+            catch (SqliteException ex) when (ex.SqliteErrorCode == 19)
+            {
+                return (false, ErrorSqlite.Describir(ex));
+            }
         }
     }
 }

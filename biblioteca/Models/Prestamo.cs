@@ -11,16 +11,18 @@ namespace biblioteca.Models
         public Libro LibroPrestado { get; set; } = new Libro();
         public Usuario UsuarioPrestatario { get; set; } = new Usuario();
         public DateTime FechaPrestamo { get; set; } = DateTime.Now;
+        public DateTime FechaLimite { get; set; } = DateTime.Now.AddDays(PlazoDias);
         public DateTime? FechaDevolucion { get; set; } = null;
         public EstadoPrestamo Estado { get; set; } = EstadoPrestamo.Activo;
 
-        /// <summary>Fecha límite calculada: fecha de préstamo + plazo estándar.</summary>
-        public DateTime FechaVencimiento => FechaPrestamo.AddDays(PlazoDias);
+        /// <summary>Fecha límite persistida en la columna fecha_limite.</summary>
+        public DateTime FechaVencimiento => FechaLimite;
 
         // Constructor vacío
         public Prestamo()
         {
             FechaPrestamo = DateTime.Now;
+            FechaLimite = FechaPrestamo.AddDays(PlazoDias);
             FechaDevolucion = null;
             Estado = EstadoPrestamo.Activo;
         }
@@ -32,6 +34,7 @@ namespace biblioteca.Models
             LibroPrestado = libro;
             UsuarioPrestatario = usuario;
             FechaPrestamo = fechaPrestamo;
+            FechaLimite = fechaPrestamo.AddDays(PlazoDias);
             FechaDevolucion = null;
             Estado = EstadoPrestamo.Activo;
         }
