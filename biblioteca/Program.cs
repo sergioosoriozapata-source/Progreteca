@@ -36,7 +36,7 @@ class Program
     static void InicializarPersistencia()
     {
         database = new Database();
-        database.Inicializar();
+        database.Initialize();
 
         LibroRepository libroRepository = new LibroRepository(database);
         UsuarioRepository usuarioRepository = new UsuarioRepository(database);

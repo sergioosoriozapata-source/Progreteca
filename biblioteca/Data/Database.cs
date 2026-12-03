@@ -10,7 +10,7 @@ namespace biblioteca.Data
     /// </summary>
     public class Database
     {
-        private const int VersionEsquema = 2;
+        private const int VersionEsquema = 3;
         private readonly string _connectionString;
 
         public string Ruta { get; }
@@ -74,10 +74,10 @@ namespace biblioteca.Data
         }
 
         /// <summary>
-        /// Crea o migra el esquema. La versión 2 incorpora ISBN, UNIQUE, CHECK y STRICT.
-        /// Si detecta una base anterior, la reconstruye para aplicar el esquema estricto.
+        /// Crea o migra el esquema. La versión 3 aplica nombres en minúscula,
+        /// ISBN persistido, UNIQUE, CHECK, llaves foráneas y STRICT.
         /// </summary>
-        public void Inicializar()
+        public void Initialize()
         {
             using SqliteConnection conexion = GetConnection();
             int version = LeerVersion(conexion);
@@ -91,6 +91,12 @@ namespace biblioteca.Data
             {
                 CrearEsquema(conexion);
             }
+        }
+
+        /// <summary>Alias en español usado por versiones anteriores del proyecto.</summary>
+        public void Inicializar()
+        {
+            Initialize();
         }
 
         private static int LeerVersion(SqliteConnection conexion)
@@ -111,9 +117,12 @@ namespace biblioteca.Data
         {
             using SqliteCommand comando = conexion.CreateCommand();
             comando.CommandText = @"
+                DROP TABLE IF EXISTS prestamos;
+                DROP TABLE IF EXISTS usuarios;
+                DROP TABLE IF EXISTS libros;
                 DROP TABLE IF EXISTS Prestamos;
-                DROP TABLE IF EXISTS Libros;
-                DROP TABLE IF EXISTS Usuarios;";
+                DROP TABLE IF EXISTS Usuarios;
+                DROP TABLE IF EXISTS Libros;";
             comando.ExecuteNonQuery();
 
             CrearEsquema(conexion);
@@ -123,35 +132,41 @@ namespace biblioteca.Data
         {
             using SqliteCommand comando = conexion.CreateCommand();
             comando.CommandText = @"
-                CREATE TABLE IF NOT EXISTS Libros (
-                    Id          TEXT PRIMARY KEY,
-                    Isbn        TEXT NOT NULL UNIQUE CHECK (length(trim(Isbn)) > 0),
-                    Titulo      TEXT NOT NULL,
-                    Autor       TEXT NOT NULL,
-                    Categoria   TEXT NOT NULL,
-                    Anio        INTEGER NOT NULL CHECK (Anio BETWEEN 1 AND 2100),
-                    Disponible  INTEGER NOT NULL CHECK (Disponible IN (0, 1))
+                CREATE TABLE IF NOT EXISTS libros (
+                    id          TEXT PRIMARY KEY NOT NULL,
+                    isbn        TEXT NOT NULL UNIQUE CHECK (length(trim(isbn)) > 0),
+                    titulo      TEXT NOT NULL CHECK (length(trim(titulo)) > 0),
+                    autor       TEXT NOT NULL CHECK (length(trim(autor)) > 0),
+                    categoria   TEXT NOT NULL CHECK (length(trim(categoria)) > 0),
+                    anio        INTEGER NOT NULL CHECK (anio BETWEEN 1 AND 2100),
+                    disponible  INTEGER NOT NULL DEFAULT 1 CHECK (disponible IN (0, 1))
                 ) STRICT;
 
-                CREATE TABLE IF NOT EXISTS Usuarios (
-                    Id          TEXT PRIMARY KEY,
-                    Nombre      TEXT NOT NULL,
-                    Apellido    TEXT NOT NULL,
-                    Documento   TEXT NOT NULL UNIQUE CHECK (length(trim(Documento)) > 0),
-                    Telefono    TEXT NOT NULL,
-                    Activo      INTEGER NOT NULL CHECK (Activo IN (0, 1))
+                CREATE TABLE IF NOT EXISTS usuarios (
+                    id          TEXT PRIMARY KEY NOT NULL,
+                    nombre      TEXT NOT NULL CHECK (length(trim(nombre)) > 0),
+                    apellido    TEXT NOT NULL CHECK (length(trim(apellido)) > 0),
+                    documento   TEXT NOT NULL UNIQUE CHECK (length(trim(documento)) > 0),
+                    telefono    TEXT NOT NULL DEFAULT '',
+                    activo      INTEGER NOT NULL DEFAULT 1 CHECK (activo IN (0, 1))
                 ) STRICT;
 
-                CREATE TABLE IF NOT EXISTS Prestamos (
-                    Id               TEXT PRIMARY KEY,
-                    LibroId          TEXT NOT NULL,
-                    UsuarioId        TEXT NOT NULL,
-                    FechaPrestamo    TEXT NOT NULL,
-                    FechaDevolucion  TEXT NULL,
-                    Estado           TEXT NOT NULL CHECK (Estado IN ('Activo', 'Devuelto', 'Vencido')),
-                    FOREIGN KEY (LibroId)   REFERENCES Libros (Id) ON DELETE CASCADE,
-                    FOREIGN KEY (UsuarioId) REFERENCES Usuarios (Id) ON DELETE CASCADE
-                ) STRICT;";
+                CREATE TABLE IF NOT EXISTS prestamos (
+                    id                TEXT PRIMARY KEY NOT NULL,
+                    libro_id          TEXT NOT NULL,
+                    usuario_id        TEXT NOT NULL,
+                    fecha_prestamo    TEXT NOT NULL,
+                    fecha_limite      TEXT NOT NULL,
+                    fecha_devolucion  TEXT NULL,
+                    estado            TEXT NOT NULL CHECK (estado IN ('Activo', 'Devuelto', 'Vencido')),
+                    FOREIGN KEY (libro_id)   REFERENCES libros (id)   ON DELETE RESTRICT,
+                    FOREIGN KEY (usuario_id) REFERENCES usuarios (id) ON DELETE RESTRICT
+                ) STRICT;
+
+                CREATE INDEX IF NOT EXISTS idx_libros_titulo   ON libros (titulo);
+                CREATE INDEX IF NOT EXISTS idx_libros_autor    ON libros (autor);
+                CREATE INDEX IF NOT EXISTS idx_usuarios_nombre ON usuarios (nombre, apellido);
+                CREATE INDEX IF NOT EXISTS idx_prestamos_estado ON prestamos (estado);";
             comando.ExecuteNonQuery();
         }
     }
