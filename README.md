@@ -196,9 +196,9 @@ git tag -a v1.1.0 -m "EV10 - Persistencia SQLite y patrón repositorio"
 
 ## Correcciones aplicadas de la retroalimentación EV10
 
-Esta sección registra, en el mismo orden de la retroalimentación, qué se solicitó y qué se corrigió. Resultado: **22 puntos resueltos**, **1 parcial** (Pull Requests) y **1 pendiente** (video).
+Esta sección registra, en el mismo orden de la retroalimentación, cuál era el problema y cómo se solucionó. Resultado: **23 puntos resueltos** y **1 pendiente** (video).
 
-| # | Observación de la retroalimentación | Solución aplicada | Estado |
+| # | Problema detectado | Cómo se solucionó | Estado |
 | --- | --- | --- | --- |
 | 1.2 | Separar el alta de la actualización; no usar un solo `Guardar`. | Las tres interfaces declaran `Crear` y `Actualizar` por separado. `Crear` devuelve el ID generado y `Actualizar` devuelve `false` si el ID no existe. | ✅ |
 | 1.5 | Recuperar los identificadores con `RETURNING id`. | Los tres repositorios usan `INSERT ... RETURNING id` y `ExecuteScalar`; las escrituras usan `ExecuteNonQuery` y las consultas `ExecuteReader`. | ✅ |
@@ -208,7 +208,7 @@ Esta sección registra, en el mismo orden de la retroalimentación, qué se soli
 | 3.2 | Búsquedas, ordenamientos y KPIs con datos persistidos. | Las consultas usan `WHERE`, `LIKE`, `ORDER BY`, `COUNT` y `AVG`; `isbn` está persistido y se puede buscar. | ✅ |
 | 3.3 | Al menos dos KPIs con `ExecuteScalar`. | `Contar*()` y `PromedioDiasDevueltos()` usan `COUNT` y `AVG` con `ExecuteScalar`. | ✅ |
 | 3.6 | Evidenciar el contenido de las tablas. | Se documentaron `.tables`, `.schema` y `SELECT` de las tres tablas. | ✅ |
-| 3.7 | Entregar el video de YouTube. | Pendiente de grabación y publicación; debe mostrar todas las funcionalidades y la persistencia. | ❌ |
+| 3.7 | Entregar el video de YouTube. | Pendiente de grabación y publicación; el guion problema → solución está en el escritorio. El video debe mostrar todas las funcionalidades y la persistencia. | ❌ |
 | 4.1 | Registrar el préstamo en una sola transacción. | `CrearPrestamo` inserta el préstamo y actualiza `libros.disponible = 0`; hace `Commit` al final. | ✅ |
 | 4.2 | Registrar la devolución en una sola transacción. | `RegistrarDevolucion` actualiza estado y fecha, y marca el libro disponible en la misma transacción. | ✅ |
 | 4.3 | Asignar la transacción a cada comando. | Cada comando de las transacciones recibe `Transaction = transaccion`. | ✅ |
@@ -221,8 +221,16 @@ Esta sección registra, en el mismo orden de la retroalimentación, qué se soli
 | 6.3 | Lanzar una excepción de negocio propia. | `LibroNoDisponibleException` se lanza al intentar prestar un libro no disponible. | ✅ |
 | 6.4 | Evitar que una excepción cierre la aplicación sin mensaje. | `Main` envuelve la inicialización y la ejecución en `try/catch` y muestra `ERROR CONTROLADO`. | ✅ |
 | 7.1 | Crear las siete ramas `feature/*` de la EV10. | Las siete ramas existen y están fusionadas en `develop`. | ✅ |
-| 7.2 | Integrar cada rama a `develop` con PR y merge. | Los siete merges `--no-ff` están en `develop`; no se abrieron Pull Requests en GitHub. | ⚠️ Parcial |
+| 7.2 | Integrar cada rama a `develop` con PR y merge. | Se abrieron y fusionaron los Pull Requests #1 a #7 contra `develop`, uno por cada rama `feature/*`. La captura de la integración está más abajo. | ✅ |
 | 7.3 | Crear `release/1.1.0` y el tag `v1.1.0`. | `release/1.1.0` está integrada en `main` y `develop`; el tag anotado `v1.1.0` apunta a `main`. | ✅ |
 | 7.5 | Excluir `bin/`, `obj/` y `*.db` con `.gitignore`. | `.gitignore` contiene `bin/`, `obj/`, `*.db`, `*.db-shm` y `*.db-wal`. | ✅ |
 
 > Para la próxima revisión, las filas se pueden mostrar en este mismo orden. La columna **Estado** resume qué quedó resuelto y qué falta.
+
+### Evidencia de la integración 7.2
+
+La siguiente captura es real y muestra los siete Pull Requests fusionados en `develop`. Cada PR corresponde a una rama `feature/*` de la EV10 y fue cerrado con merge desde GitHub.
+
+![Evidencia 7.2: siete Pull Requests fusionados en develop](evidencia-7.2-prs.png)
+
+Los PR #1 a #7 quedaron en estado **merged**, con `sergioosoriozapata-source` como autor del merge. La rama `develop` conserva los siete commits de integración y el historial completo de cada rama.
