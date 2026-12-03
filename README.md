@@ -211,7 +211,7 @@ Esta sección registra, en el mismo orden de la retroalimentación, qué se soli
 | 3.7 | Entregar el video de YouTube. | Pendiente de grabación y publicación; debe mostrar todas las funcionalidades y la persistencia. | ❌ |
 | 4.1 | Registrar el préstamo en una sola transacción. | `CrearPrestamo` inserta el préstamo y actualiza `libros.disponible = 0`; hace `Commit` al final. | ✅ |
 | 4.2 | Registrar la devolución en una sola transacción. | `RegistrarDevolucion` actualiza estado y fecha, y marca el libro disponible en la misma transacción. | ✅ |
-| 4.3 | Asignar `command.Transaction` a cada comando. | Cada comando de las transacciones recibe `Transaction = transaccion`. | ✅ |
+| 4.3 | Asignar la transacción a cada comando. | Cada comando de las transacciones recibe `Transaction = transaccion`. | ✅ |
 | 4.4 | Hacer `Commit` y `Rollback` con relanzamiento. | `Commit()` al final y `Rollback()` en el `catch`, relanzando la excepción. | ✅ |
 | 5.1 | Usar `Microsoft.Data.Sqlite` 10.0 y compilar. | El `.csproj` referencia `Microsoft.Data.Sqlite 10.0.15`; `dotnet build` da 0 errores y 0 advertencias. | ✅ |
 | 5.2 | Configurar el builder con `Mode` y `ForeignKeys`. | `SqliteConnectionStringBuilder` usa `DataSource`, `Mode = ReadWriteCreate` y `ForeignKeys = true`. | ✅ |
