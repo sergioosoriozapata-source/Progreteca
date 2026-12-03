@@ -1,48 +1,59 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using Microsoft.Data.Sqlite;
 using biblioteca.Models;
 using biblioteca.Repositories;
 
 namespace biblioteca.Services
 {
     /// <summary>
-    /// Capa de servicios para la gestión de libros usando List&lt;Libro&gt;.
-    /// Centraliza las operaciones de registro, consulta, actualización,
-    /// búsqueda y eliminación de libros. Si recibe un repositorio,
-    /// sincroniza cada cambio con SQLite (EV10).
+    /// Reglas de negocio de libros. El repositorio es la única fuente de verdad:
+    /// el servicio no conserva listas en memoria y cada consulta vuelve a SQLite.
     /// </summary>
     public class LibroService
     {
-        private readonly List<Libro> _libros = new List<Libro>();
-        private readonly ILibroRepository? _repositorio;
-        private int _consecutivo = 1;
-
-        public LibroService()
-        {
-        }
+        private readonly ILibroRepository _repositorio;
 
         public LibroService(ILibroRepository repositorio)
         {
-            _repositorio = repositorio;
+            _repositorio = repositorio
+                ?? throw new ArgumentNullException(nameof(repositorio));
         }
 
-        public IReadOnlyList<Libro> Libros => _libros;
-        public int Total => _libros.Count;
-        public int TotalDisponibles => _libros.Count(l => l.Disponible);
-        public int TotalPrestados => _libros.Count(l => !l.Disponible);
+        // KPIs resueltos con COUNT(*) y ExecuteScalar en SQLite.
+        public int Total => _repositorio.Contar();
+        public int TotalDisponibles => _repositorio.ContarDisponibles();
+        public int TotalPrestados => _repositorio.ContarPrestados();
 
-        public string GenerarId()
+        /// <summary>Registra un libro nuevo validando datos y duplicados.</summary>
+        public (bool exito, string mensaje, Libro? libro) Registrar(
+            string isbn,
+            string titulo,
+            string autor,
+            string categoria,
+            int anio)
         {
-            return $"L{_consecutivo++:D3}";
-        }
+            if (string.IsNullOrWhiteSpace(isbn) ||
+                string.IsNullOrWhiteSpace(titulo) ||
+                string.IsNullOrWhiteSpace(autor) ||
+                string.IsNullOrWhiteSpace(categoria))
+            {
+                return (false, "ISBN, título, autor y categoría son obligatorios.", null);
+            }
 
-        /// <summary>Registra un libro nuevo y devuelve el objeto creado.</summary>
-        public Libro Registrar(string isbn, string titulo, string autor, string categoria, int anio)
-        {
+            if (anio < 1 || anio > 2100)
+            {
+                return (false, "El año debe estar entre 1 y 2100.", null);
+            }
+
+            if (_repositorio.ObtenerPorIsbn(isbn) is not null)
+            {
+                return (false, $"Ya existe un libro con el ISBN {isbn.Trim()}.", null);
+            }
+
             Libro libro = new Libro
             {
-                Id = _repositorio is null ? GenerarId() : string.Empty,
                 Isbn = isbn.Trim(),
                 Titulo = titulo.Trim(),
                 Autor = autor.Trim(),
@@ -51,99 +62,72 @@ namespace biblioteca.Services
                 Disponible = true
             };
 
-            if (_repositorio is not null)
+            try
             {
                 libro.Id = _repositorio.Crear(libro);
+                return (true, $"Libro registrado con ID {libro.Id}.", libro);
             }
-
-            _libros.Add(libro);
-            return libro;
-        }
-
-        /// <summary>Agrega un libro ya construido (usado para la carga inicial de datos).</summary>
-        public Libro Agregar(Libro libro)
-        {
-            if (_repositorio is not null)
+            catch (SqliteException ex) when (ex.SqliteErrorCode == 19)
             {
-                libro.Id = _repositorio.Crear(libro);
+                return (false, ErrorSqlite.Describir(ex), null);
             }
-            else if (string.IsNullOrWhiteSpace(libro.Id))
-            {
-                libro.Id = GenerarId();
-            }
-
-            _libros.Add(libro);
-            return libro;
         }
 
         public Libro? ObtenerPorId(string id)
         {
-            if (string.IsNullOrWhiteSpace(id))
-            {
-                return null;
-            }
-
-            return _libros.FirstOrDefault(l =>
-                string.Equals(l.Id, id.Trim(), StringComparison.OrdinalIgnoreCase));
+            return string.IsNullOrWhiteSpace(id)
+                ? null
+                : _repositorio.ObtenerPorId(id.Trim());
         }
 
         public Libro? ObtenerPorIsbn(string isbn)
         {
-            if (string.IsNullOrWhiteSpace(isbn))
-            {
-                return null;
-            }
-
-            return _libros.FirstOrDefault(l =>
-                string.Equals(l.Isbn, isbn.Trim(), StringComparison.OrdinalIgnoreCase));
+            return string.IsNullOrWhiteSpace(isbn)
+                ? null
+                : _repositorio.ObtenerPorIsbn(isbn.Trim());
         }
 
+        /// <summary>Busca por Id o por ISBN, permitiendo un único campo de entrada.</summary>
         public Libro? ObtenerPorIdOIsbn(string valor)
         {
             return ObtenerPorId(valor) ?? ObtenerPorIsbn(valor);
         }
 
-        public List<Libro> ObtenerTodos()
+        public IReadOnlyList<Libro> ObtenerTodos()
         {
-            return _libros.ToList();
+            return _repositorio.ObtenerTodos();
         }
 
-        public List<Libro> ObtenerDisponibles()
+        public IReadOnlyList<Libro> ObtenerDisponibles()
         {
-            return _libros.Where(l => l.Disponible).ToList();
+            return _repositorio.ObtenerDisponibles();
         }
 
-        public List<Libro> ObtenerPrestados()
+        public IReadOnlyList<Libro> ObtenerPrestados()
         {
-            return _libros.Where(l => !l.Disponible).ToList();
+            return _repositorio.ObtenerPrestados();
         }
 
-        /// <summary>Devuelve los libros ordenados alfabéticamente por título (4.1).</summary>
-        public List<Libro> ObtenerOrdenadosPorTitulo()
+        /// <summary>Listado ordenado por título con ORDER BY en SQLite (4.1).</summary>
+        public IReadOnlyList<Libro> ObtenerOrdenadosPorTitulo()
         {
-            return _libros
-                .OrderBy(l => l.Titulo, StringComparer.CurrentCultureIgnoreCase)
-                .ToList();
+            return _repositorio.ObtenerOrdenadosPorTitulo();
         }
 
-        /// <summary>Devuelve los libros ordenados ascendentemente por año (4.1).</summary>
-        public List<Libro> ObtenerOrdenadosPorAnio()
+        /// <summary>Listado ordenado por año con ORDER BY en SQLite (4.1).</summary>
+        public IReadOnlyList<Libro> ObtenerOrdenadosPorAnio()
         {
-            return _libros
-                .OrderBy(l => l.Anio)
-                .ThenBy(l => l.Titulo, StringComparer.CurrentCultureIgnoreCase)
-                .ToList();
+            return _repositorio.ObtenerOrdenadosPorAnio();
         }
 
-        /// <summary>Ordena una lista de libros por título, reutilizable para listados filtrados.</summary>
         public List<Libro> OrdenarPorTitulo(IEnumerable<Libro> libros)
         {
             return libros
                 .OrderBy(l => l.Titulo, StringComparer.CurrentCultureIgnoreCase)
+                .ThenBy(l => l.Anio)
                 .ToList();
         }
 
-        /// <summary>Ordena una lista de libros por año, reutilizable para listados filtrados.</summary>
         public List<Libro> OrdenarPorAnio(IEnumerable<Libro> libros)
         {
             return libros
@@ -152,26 +136,21 @@ namespace biblioteca.Services
                 .ToList();
         }
 
-        /// <summary>Busca por ID/ISBN, título, autor o categoría.</summary>
-        public List<Libro> Buscar(string criterio)
+        /// <summary>Busca por ISBN, título, autor, categoría o Id con SQL parametrizado.</summary>
+        public IReadOnlyList<Libro> Buscar(string criterio)
         {
-            if (string.IsNullOrWhiteSpace(criterio))
-            {
-                return new List<Libro>();
-            }
-
-            string c = criterio.Trim();
-            return _libros.Where(l =>
-                l.Id.Contains(c, StringComparison.OrdinalIgnoreCase) ||
-                l.Isbn.Contains(c, StringComparison.OrdinalIgnoreCase) ||
-                l.Titulo.Contains(c, StringComparison.OrdinalIgnoreCase) ||
-                l.Autor.Contains(c, StringComparison.OrdinalIgnoreCase) ||
-                l.Categoria.Contains(c, StringComparison.OrdinalIgnoreCase)).ToList();
+            return _repositorio.Buscar(criterio);
         }
 
-        public (bool exito, string mensaje) ActualizarTitulo(string id, string nuevoTitulo)
+        /// <summary>Filtra por estado de disponibilidad directamente en SQLite.</summary>
+        public IReadOnlyList<Libro> BuscarPorEstado(bool disponible)
         {
-            Libro? libro = ObtenerPorId(id);
+            return _repositorio.BuscarPorEstado(disponible);
+        }
+
+        public (bool exito, string mensaje) ActualizarTitulo(string idOIsbn, string nuevoTitulo)
+        {
+            Libro? libro = ObtenerPorIdOIsbn(idOIsbn);
             if (libro is null)
             {
                 return (false, "No existe un libro con ese ID/ISBN.");
@@ -183,13 +162,12 @@ namespace biblioteca.Services
             }
 
             libro.Titulo = nuevoTitulo.Trim();
-            _repositorio?.Actualizar(libro);
-            return (true, $"Título actualizado a '{libro.Titulo}'.");
+            return GuardarCambios(libro, $"Título actualizado a '{libro.Titulo}'.");
         }
 
-        public (bool exito, string mensaje) ActualizarAutor(string id, string nuevoAutor)
+        public (bool exito, string mensaje) ActualizarAutor(string idOIsbn, string nuevoAutor)
         {
-            Libro? libro = ObtenerPorId(id);
+            Libro? libro = ObtenerPorIdOIsbn(idOIsbn);
             if (libro is null)
             {
                 return (false, "No existe un libro con ese ID/ISBN.");
@@ -201,36 +179,38 @@ namespace biblioteca.Services
             }
 
             libro.Autor = nuevoAutor.Trim();
-            _repositorio?.Actualizar(libro);
-            return (true, $"Autor actualizado a '{libro.Autor}'.");
+            return GuardarCambios(libro, $"Autor actualizado a '{libro.Autor}'.");
         }
 
-        public (bool exito, string mensaje) ActualizarAnioCategoria(string id, int nuevoAnio, string nuevaCategoria)
+        public (bool exito, string mensaje) ActualizarAnioCategoria(
+            string idOIsbn,
+            int nuevoAnio,
+            string nuevaCategoria)
         {
-            Libro? libro = ObtenerPorId(id);
+            Libro? libro = ObtenerPorIdOIsbn(idOIsbn);
             if (libro is null)
             {
                 return (false, "No existe un libro con ese ID/ISBN.");
             }
 
-            if (nuevoAnio <= 0)
+            if (nuevoAnio < 1 || nuevoAnio > 2100)
             {
-                return (false, "El año debe ser mayor que cero.");
+                return (false, "El año debe estar entre 1 y 2100.");
+            }
+
+            if (string.IsNullOrWhiteSpace(nuevaCategoria))
+            {
+                return (false, "La categoría no puede estar vacía.");
             }
 
             libro.Anio = nuevoAnio;
-            if (!string.IsNullOrWhiteSpace(nuevaCategoria))
-            {
-                libro.Categoria = nuevaCategoria.Trim();
-            }
-
-            _repositorio?.Actualizar(libro);
-            return (true, $"Año/categoría actualizados: {libro.Anio} - {libro.Categoria}.");
+            libro.Categoria = nuevaCategoria.Trim();
+            return GuardarCambios(libro, $"Año/categoría actualizados: {libro.Anio} - {libro.Categoria}.");
         }
 
-        public (bool exito, string mensaje) Eliminar(string id)
+        public (bool exito, string mensaje) Eliminar(string idOIsbn)
         {
-            Libro? libro = ObtenerPorId(id);
+            Libro? libro = ObtenerPorIdOIsbn(idOIsbn);
             if (libro is null)
             {
                 return (false, "No existe un libro con ese ID/ISBN.");
@@ -241,9 +221,16 @@ namespace biblioteca.Services
                 return (false, "No se puede eliminar: el libro está prestado actualmente.");
             }
 
-            _libros.Remove(libro);
-            _repositorio?.Eliminar(libro.Id);
-            return (true, $"Libro '{libro.Titulo}' eliminado correctamente.");
+            try
+            {
+                return _repositorio.Eliminar(libro.Id)
+                    ? (true, $"Libro '{libro.Titulo}' eliminado correctamente.")
+                    : (false, "No se pudo eliminar el libro porque ya no existe.");
+            }
+            catch (SqliteException ex) when (ex.SqliteErrorCode == 19)
+            {
+                return (false, ErrorSqlite.Describir(ex));
+            }
         }
 
         public bool MarcarPrestado(string id)
@@ -255,8 +242,7 @@ namespace biblioteca.Services
             }
 
             libro.Disponible = false;
-            _repositorio?.Actualizar(libro);
-            return true;
+            return _repositorio.Actualizar(libro);
         }
 
         public bool MarcarDisponible(string id)
@@ -268,57 +254,26 @@ namespace biblioteca.Services
             }
 
             libro.Disponible = true;
-            _repositorio?.Actualizar(libro);
-            return true;
-        }
-
-        /// <summary>Carga los libros almacenados en SQLite dentro de la colección en memoria.</summary>
-        public void CargarDesdeRepositorio()
-        {
-            if (_repositorio is null)
-            {
-                return;
-            }
-
-            _libros.Clear();
-            _libros.AddRange(_repositorio.ObtenerTodos());
-            _consecutivo = CalcularSiguienteConsecutivo(_libros.Select(l => l.Id));
-        }
-
-        /// <summary>Persiste todos los libros en memoria (útil para guardado explícito).</summary>
-        public void GuardarEnRepositorio()
-        {
-            if (_repositorio is null)
-            {
-                return;
-            }
-
-            foreach (Libro libro in _libros)
-            {
-                _repositorio.Actualizar(libro);
-            }
+            return _repositorio.Actualizar(libro);
         }
 
         public void Limpiar()
         {
-            _libros.Clear();
-            _consecutivo = 1;
-            _repositorio?.Limpiar();
+            _repositorio.Limpiar();
         }
 
-        private static int CalcularSiguienteConsecutivo(IEnumerable<string> ids)
+        private (bool exito, string mensaje) GuardarCambios(Libro libro, string mensajeExito)
         {
-            int maximo = 0;
-
-            foreach (string id in ids)
+            try
             {
-                if (id.Length > 1 && int.TryParse(id.Substring(1), out int numero) && numero > maximo)
-                {
-                    maximo = numero;
-                }
+                return _repositorio.Actualizar(libro)
+                    ? (true, mensajeExito)
+                    : (false, "No se encontró el registro para actualizar.");
             }
-
-            return maximo + 1;
+            catch (SqliteException ex) when (ex.SqliteErrorCode == 19)
+            {
+                return (false, ErrorSqlite.Describir(ex));
+            }
         }
     }
 }
