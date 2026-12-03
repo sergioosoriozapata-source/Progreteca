@@ -21,7 +21,7 @@ namespace biblioteca.Repositories
 
             using SqliteConnection conexion = _database.Abrir();
             using SqliteCommand comando = conexion.CreateCommand();
-            comando.CommandText = "SELECT Id, Titulo, Autor, Categoria, Anio, Disponible FROM Libros ORDER BY rowid;";
+            comando.CommandText = "SELECT Id, Isbn, Titulo, Autor, Categoria, Anio, Disponible FROM Libros ORDER BY rowid;";
 
             using SqliteDataReader lector = comando.ExecuteReader();
             while (lector.Read())
@@ -36,7 +36,7 @@ namespace biblioteca.Repositories
         {
             using SqliteConnection conexion = _database.Abrir();
             using SqliteCommand comando = conexion.CreateCommand();
-            comando.CommandText = "SELECT Id, Titulo, Autor, Categoria, Anio, Disponible FROM Libros WHERE Id = $id;";
+            comando.CommandText = "SELECT Id, Isbn, Titulo, Autor, Categoria, Anio, Disponible FROM Libros WHERE Id = $id;";
             comando.Parameters.AddWithValue("$id", id);
 
             using SqliteDataReader lector = comando.ExecuteReader();
@@ -48,15 +48,17 @@ namespace biblioteca.Repositories
             using SqliteConnection conexion = _database.Abrir();
             using SqliteCommand comando = conexion.CreateCommand();
             comando.CommandText = @"
-                INSERT INTO Libros (Id, Titulo, Autor, Categoria, Anio, Disponible)
-                VALUES ($id, $titulo, $autor, $categoria, $anio, $disponible)
+                INSERT INTO Libros (Id, Isbn, Titulo, Autor, Categoria, Anio, Disponible)
+                VALUES ($id, $isbn, $titulo, $autor, $categoria, $anio, $disponible)
                 ON CONFLICT(Id) DO UPDATE SET
+                    Isbn = excluded.Isbn,
                     Titulo = excluded.Titulo,
                     Autor = excluded.Autor,
                     Categoria = excluded.Categoria,
                     Anio = excluded.Anio,
                     Disponible = excluded.Disponible;";
             comando.Parameters.AddWithValue("$id", libro.Id);
+            comando.Parameters.AddWithValue("$isbn", libro.Isbn);
             comando.Parameters.AddWithValue("$titulo", libro.Titulo);
             comando.Parameters.AddWithValue("$autor", libro.Autor);
             comando.Parameters.AddWithValue("$categoria", libro.Categoria);
@@ -95,11 +97,12 @@ namespace biblioteca.Repositories
             return new Libro
             {
                 Id = lector.GetString(0),
-                Titulo = lector.GetString(1),
-                Autor = lector.GetString(2),
-                Categoria = lector.GetString(3),
-                Anio = lector.GetInt32(4),
-                Disponible = lector.GetInt32(5) == 1
+                Isbn = lector.GetString(1),
+                Titulo = lector.GetString(2),
+                Autor = lector.GetString(3),
+                Categoria = lector.GetString(4),
+                Anio = lector.GetInt32(5),
+                Disponible = lector.GetInt32(6) == 1
             };
         }
     }
