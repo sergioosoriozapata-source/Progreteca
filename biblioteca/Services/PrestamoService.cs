@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using Microsoft.Data.Sqlite;
+using biblioteca.Exceptions;
 using biblioteca.Models;
 using biblioteca.Repositories;
 
@@ -37,9 +38,8 @@ namespace biblioteca.Services
         public int TotalVencidos => _repositorio.ContarVencidos();
 
         /// <summary>
-        /// Crea un préstamo aplicando las validaciones de negocio.
-        /// La transacción que actualiza también la disponibilidad del libro
-        /// se incorpora en la rama feature/prestamo-transactions.
+        /// Crea un préstamo aplicando las validaciones de negocio. El repositorio
+        /// inserta el préstamo y marca el libro como no disponible en una transacción.
         /// </summary>
         public (bool exito, string mensaje, Prestamo? prestamo) Crear(
             string idLibro,
@@ -86,8 +86,11 @@ namespace biblioteca.Services
 
             try
             {
-                prestamo.Id = _repositorio.Crear(prestamo);
-                _libroService.MarcarPrestado(libro.Id);
+                prestamo.Id = _repositorio.CrearPrestamo(prestamo);
+            }
+            catch (LibroNoDisponibleException ex)
+            {
+                return (false, ex.Message, null);
             }
             catch (SqliteException ex) when (ex.SqliteErrorCode == 19)
             {
@@ -102,7 +105,8 @@ namespace biblioteca.Services
 
         /// <summary>
         /// Inserta un préstamo ya construido para la carga inicial de demostración.
-        /// Mantiene la disponibilidad del libro coherente con el estado recibido.
+        /// Usa la misma transacción de creación y, si el estado es Devuelto,
+        /// aplica también la transacción de devolución con la fecha histórica.
         /// </summary>
         public Prestamo Agregar(Prestamo prestamo)
         {
@@ -111,15 +115,23 @@ namespace biblioteca.Services
                 prestamo.FechaLimite = prestamo.FechaPrestamo.AddDays(DiasPlazo);
             }
 
-            prestamo.Id = _repositorio.Crear(prestamo);
-
-            if (prestamo.Estado != EstadoPrestamo.Devuelto)
+            if (prestamo.Estado == EstadoPrestamo.Devuelto)
             {
-                _libroService.MarcarPrestado(prestamo.LibroPrestado.Id);
+                // Se inserta abierto y se cierra con la transacción de devolución
+                // para que el libro quede disponible y la fecha sea la histórica.
+                DateTime fechaDevolucion = prestamo.FechaDevolucion ?? DateTime.Now;
+                prestamo.Estado = EstadoPrestamo.Activo;
+                prestamo.FechaDevolucion = null;
+
+                prestamo.Id = _repositorio.CrearPrestamo(prestamo);
+                _repositorio.RegistrarDevolucion(prestamo.Id, fechaDevolucion);
+
+                prestamo.Estado = EstadoPrestamo.Devuelto;
+                prestamo.FechaDevolucion = fechaDevolucion;
             }
             else
             {
-                _libroService.MarcarDisponible(prestamo.LibroPrestado.Id);
+                prestamo.Id = _repositorio.CrearPrestamo(prestamo);
             }
 
             return _repositorio.ObtenerPorId(prestamo.Id) ?? prestamo;
@@ -223,24 +235,29 @@ namespace biblioteca.Services
                 return (false, "Ese préstamo ya fue devuelto.");
             }
 
-            prestamo.FechaDevolucion = DateTime.Now;
-            prestamo.Estado = EstadoPrestamo.Devuelto;
-
             try
             {
-                if (!_repositorio.Actualizar(prestamo))
-                {
-                    return (false, "No se encontró el préstamo para actualizar.");
-                }
-
-                _libroService.MarcarDisponible(prestamo.LibroPrestado.Id);
+                _repositorio.RegistrarDevolucion(prestamo.Id, DateTime.Now);
+            }
+            catch (PrestamoNoEncontradoException ex)
+            {
+                return (false, ex.Message);
+            }
+            catch (PrestamoYaDevueltoException ex)
+            {
+                return (false, ex.Message);
+            }
+            catch (BibliotecaException ex)
+            {
+                return (false, ex.Message);
             }
             catch (SqliteException ex) when (ex.SqliteErrorCode == 19)
             {
                 return (false, ErrorSqlite.Describir(ex));
             }
 
-            return (true, $"Devolución registrada para el préstamo {prestamo.Id}. El libro '{prestamo.LibroPrestado.Titulo}' quedó disponible.");
+            Prestamo? actualizado = _repositorio.ObtenerPorId(prestamo.Id) ?? prestamo;
+            return (true, $"Devolución registrada para el préstamo {actualizado.Id}. El libro '{actualizado.LibroPrestado.Titulo}' quedó disponible.");
         }
 
         /// <summary>Solo permite eliminar préstamos cerrados (devueltos).</summary>

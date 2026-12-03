@@ -12,6 +12,18 @@ namespace biblioteca.Repositories
         /// <summary>Inserta un préstamo y devuelve el Id generado por SQLite (RETURNING id).</summary>
         string Crear(Prestamo prestamo);
 
+        /// <summary>
+        /// Crea el préstamo y marca el libro como no disponible en una sola transacción.
+        /// Si falla cualquiera de los dos comandos, se ejecuta Rollback y se relanza.
+        /// </summary>
+        string CrearPrestamo(Prestamo prestamo);
+
+        /// <summary>
+        /// Actualiza el préstamo a Devuelto con fecha_devolucion y marca el libro
+        /// como disponible dentro de la misma transacción.
+        /// </summary>
+        bool RegistrarDevolucion(string idPrestamo, System.DateTime fechaDevolucion);
+
         IReadOnlyList<Prestamo> ObtenerTodos();
         Prestamo? ObtenerPorId(string id);
 

@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Globalization;
 using Microsoft.Data.Sqlite;
 using biblioteca.Data;
+using biblioteca.Exceptions;
 using biblioteca.Models;
 
 namespace biblioteca.Repositories
@@ -73,6 +74,136 @@ namespace biblioteca.Repositories
             object? resultado = comando.ExecuteScalar();
             return resultado?.ToString()
                 ?? throw new InvalidOperationException("SQLite no devolvió el Id del préstamo creado.");
+        }
+
+        public string CrearPrestamo(Prestamo prestamo)
+        {
+            using SqliteConnection conexion = _database.GetConnection();
+            using SqliteTransaction transaccion = conexion.BeginTransaction();
+
+            try
+            {
+                using SqliteCommand insertar = conexion.CreateCommand();
+                insertar.Transaction = transaccion;
+                insertar.CommandText = @"
+                    INSERT INTO prestamos
+                        (id, libro_id, usuario_id, fecha_prestamo, fecha_limite, fecha_devolucion, estado)
+                    VALUES (
+                        'P' || printf('%03d',
+                            COALESCE((SELECT MAX(CAST(SUBSTR(id, 2) AS INTEGER)) FROM prestamos), 0) + 1),
+                        $libroId,
+                        $usuarioId,
+                        $fechaPrestamo,
+                        $fechaLimite,
+                        $fechaDevolucion,
+                        $estado
+                    )
+                    RETURNING id;";
+                AgregarParametros(prestamo, insertar);
+
+                object? resultado = insertar.ExecuteScalar();
+                string id = resultado?.ToString()
+                    ?? throw new InvalidOperationException("SQLite no devolvió el Id del préstamo creado.");
+
+                using SqliteCommand actualizarLibro = conexion.CreateCommand();
+                actualizarLibro.Transaction = transaccion;
+                actualizarLibro.CommandText = @"
+                    UPDATE libros
+                    SET disponible = 0
+                    WHERE id = $libroId
+                      AND disponible = 1;";
+                actualizarLibro.Parameters.AddWithValue("$libroId", prestamo.LibroPrestado.Id);
+
+                if (actualizarLibro.ExecuteNonQuery() != 1)
+                {
+                    throw new LibroNoDisponibleException(
+                        prestamo.LibroPrestado.Id,
+                        prestamo.LibroPrestado.Titulo);
+                }
+
+                transaccion.Commit();
+                return id;
+            }
+            catch
+            {
+                transaccion.Rollback();
+                throw;
+            }
+        }
+
+        public bool RegistrarDevolucion(string idPrestamo, DateTime fechaDevolucion)
+        {
+            using SqliteConnection conexion = _database.GetConnection();
+            using SqliteTransaction transaccion = conexion.BeginTransaction();
+
+            try
+            {
+                string libroId;
+                string estado;
+
+                using (SqliteCommand consultar = conexion.CreateCommand())
+                {
+                    consultar.Transaction = transaccion;
+                    consultar.CommandText = @"
+                        SELECT libro_id, estado
+                        FROM prestamos
+                        WHERE id = $id;";
+                    consultar.Parameters.AddWithValue("$id", idPrestamo);
+
+                    using SqliteDataReader lector = consultar.ExecuteReader();
+                    if (!lector.Read())
+                    {
+                        throw new PrestamoNoEncontradoException(idPrestamo);
+                    }
+
+                    libroId = lector.GetString(0);
+                    estado = lector.GetString(1);
+                }
+
+                if (estado.Equals("Devuelto", StringComparison.OrdinalIgnoreCase))
+                {
+                    throw new PrestamoYaDevueltoException(idPrestamo);
+                }
+
+                using SqliteCommand actualizarPrestamo = conexion.CreateCommand();
+                actualizarPrestamo.Transaction = transaccion;
+                actualizarPrestamo.CommandText = @"
+                    UPDATE prestamos
+                    SET estado = 'Devuelto',
+                        fecha_devolucion = $fecha
+                    WHERE id = $id
+                      AND estado <> 'Devuelto';";
+                actualizarPrestamo.Parameters.AddWithValue("$id", idPrestamo);
+                actualizarPrestamo.Parameters.AddWithValue("$fecha",
+                    fechaDevolucion.ToString("o", CultureInfo.InvariantCulture));
+
+                if (actualizarPrestamo.ExecuteNonQuery() != 1)
+                {
+                    throw new PrestamoYaDevueltoException(idPrestamo);
+                }
+
+                using SqliteCommand actualizarLibro = conexion.CreateCommand();
+                actualizarLibro.Transaction = transaccion;
+                actualizarLibro.CommandText = @"
+                    UPDATE libros
+                    SET disponible = 1
+                    WHERE id = $libroId;";
+                actualizarLibro.Parameters.AddWithValue("$libroId", libroId);
+
+                if (actualizarLibro.ExecuteNonQuery() != 1)
+                {
+                    throw new BibliotecaException(
+                        $"No se encontró el libro {libroId} asociado al préstamo {idPrestamo}.");
+                }
+
+                transaccion.Commit();
+                return true;
+            }
+            catch
+            {
+                transaccion.Rollback();
+                throw;
+            }
         }
 
         public IReadOnlyList<Prestamo> ObtenerTodos()
