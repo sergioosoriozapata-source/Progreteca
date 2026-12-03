@@ -92,22 +92,31 @@ namespace biblioteca.Services
             };
 
             _prestamos.Add(prestamo);
-            _repositorio?.Guardar(prestamo);
+
+            if (_repositorio is not null)
+            {
+                prestamo.Id = _repositorio.Crear(prestamo);
+            }
+
             _libroService.MarcarPrestado(libro.Id);
 
-            return (true, $"Préstamo {prestamo.Id} creado correctamente. Devolver antes del {prestamo.FechaPrestamo.AddDays(DiasPlazo):dd/MM/yyyy}.", prestamo);
+            return (true, $"Préstamo {prestamo.Id} creado correctamente. Devolver antes del {prestamo.FechaVencimiento:dd/MM/yyyy}.", prestamo);
         }
 
         /// <summary>Agrega un préstamo ya construido (usado para la carga inicial de datos).</summary>
         public Prestamo Agregar(Prestamo prestamo)
         {
-            if (string.IsNullOrWhiteSpace(prestamo.Id))
+            _prestamos.Add(prestamo);
+
+            if (_repositorio is not null)
+            {
+                prestamo.Id = _repositorio.Crear(prestamo);
+            }
+            else if (string.IsNullOrWhiteSpace(prestamo.Id))
             {
                 prestamo.Id = GenerarId();
             }
 
-            _prestamos.Add(prestamo);
-            _repositorio?.Guardar(prestamo);
             return prestamo;
         }
 
@@ -220,7 +229,7 @@ namespace biblioteca.Services
 
             prestamo.FechaDevolucion = DateTime.Now;
             prestamo.Estado = EstadoPrestamo.Devuelto;
-            _repositorio?.Guardar(prestamo);
+            _repositorio?.Actualizar(prestamo);
             _libroService.MarcarDisponible(prestamo.LibroPrestado.Id);
 
             return (true, $"Devolución registrada para el préstamo {prestamo.Id}. El libro '{prestamo.LibroPrestado.Titulo}' quedó disponible.");
@@ -294,7 +303,7 @@ namespace biblioteca.Services
 
             foreach (Prestamo prestamo in _prestamos)
             {
-                _repositorio.Guardar(prestamo);
+                _repositorio.Actualizar(prestamo);
             }
         }
 
