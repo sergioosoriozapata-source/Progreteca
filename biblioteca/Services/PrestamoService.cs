@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.Linq;
 using Microsoft.Data.Sqlite;
 using biblioteca.Exceptions;
 using biblioteca.Models;
@@ -198,11 +197,19 @@ namespace biblioteca.Services
         /// </summary>
         public static double CalcularPromedioDias(IEnumerable<Prestamo> prestamos)
         {
-            List<Prestamo> devueltos = prestamos
-                .Where(p => p.EstadoEfectivo() == EstadoPrestamo.Devuelto)
-                .ToList();
+            int cantidad = 0;
+            double totalDias = 0d;
 
-            return devueltos.Count == 0 ? 0d : devueltos.Average(p => p.DiasTranscurridos());
+            foreach (Prestamo prestamo in prestamos)
+            {
+                if (prestamo.EstadoEfectivo() == EstadoPrestamo.Devuelto)
+                {
+                    totalDias += prestamo.DiasTranscurridos();
+                    cantidad++;
+                }
+            }
+
+            return cantidad == 0 ? 0d : totalDias / cantidad;
         }
 
         public IReadOnlyList<Prestamo> ObtenerPorUsuario(string idUsuarioODocumento)

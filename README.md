@@ -1,196 +1,201 @@
 # Progreteca - Sistema de Gestión Bibliotecaria (SENA ADSO)
 
-Proyecto de consola en C# (.NET) desarrollado para las evidencias del programa **Tecnólogo en Análisis y Desarrollo de Software (ADSO)** del SENA:
+Proyecto de consola en **C# / .NET 10** para las evidencias del programa **Tecnólogo en Análisis y Desarrollo de Software (ADSO)** del SENA. La versión **1.1.0** corresponde a la actividad **EV10 - Persistencia de datos con SQLite y patrón repositorio** y al **Proyecto Final V2**.
 
-- **220501097-04-AA1 – EV06 – Aplicación de la sintaxis básica de C# - Funciones (Parte 1).**
-- **220501097-04-AA1 – EV07 – Definición de clases y objetos base del sistema de biblioteca (POO).**
-- **220501097-04-AA1 – EV08 – Gestión de colecciones con `List<T>` y capa `Services`.**
-- **220501097-04-AA1 – EV10 – Persistencia en SQLite y patrón Repository.**
-- **Proyecto Final V2.**
+## Funcionalidades principales
 
----
+- CRUD de **libros**, **usuarios** y **préstamos**.
+- Persistencia real en **SQLite** (`biblioteca.db`), sin depender de listas en memoria.
+- Búsquedas por ISBN, título, autor, categoría, documento, nombre, apellido y estado.
+- Ordenamientos resueltos con `ORDER BY` en SQLite.
+- KPIs resueltos con `COUNT`, `AVG` y `ExecuteScalar()`.
+- Alta y devolución de préstamos dentro de una **única transacción**.
+- Manejo controlado de errores y excepciones de negocio.
+- Datos de demostración que solo se siembran cuando la base está vacía.
 
-## Descripción del Proyecto
+## Requisitos
 
-Aplicación de consola con menú interactivo, navegación real entre menús y submenús, validación de entradas, una **capa de servicios** que administra las colecciones y una **capa de persistencia SQLite** basada en el **patrón Repository**.
-
-- **EV06:** menú y funciones estáticas (submenús, confirmaciones, mensajes).
-- **EV07:** modelos del dominio en `Models/` y prueba de objetos.
-- **EV08:** colecciones `List<T>` encapsuladas en `Services/`, con reglas de negocio, búsquedas y reportes reales.
-- **EV10:** base de datos `biblioteca.db`, tablas `Libros`, `Usuarios` y `Prestamos`, repositorios y sincronización automática de los servicios.
-
----
+- SDK de **.NET 10**.
+- Paquete **Microsoft.Data.Sqlite 10.0.15** (se restaura con `dotnet restore`).
+- Opcional para inspeccionar la base: **DB Browser for SQLite** o **sqlite3**.
 
 ## Estructura
 
-```
+```text
 biblioteca/
-├── Program.cs                        # Menús, orquestación y demostraciones
+├── Program.cs                  # Menús, orquestación y recorrido de demostración
 ├── biblioteca.csproj
 ├── Data/
-│   └── Database.cs                   # Conexión, ruta y esquema SQLite
-├── Repositories/
-│   ├── ILibroRepository.cs           # Contratos del patrón Repository
-│   ├── IUsuarioRepository.cs
-│   ├── IPrestamoRepository.cs
-│   ├── LibroRepository.cs            # Implementaciones SQLite
-│   ├── UsuarioRepository.cs
-│   └── PrestamoRepository.cs
+│   └── Database.cs             # Ruta, conexión, PRAGMA y esquema
+├── Exceptions/
+│   ├── BibliotecaException.cs
+│   ├── LibroNoDisponibleException.cs
+│   ├── PrestamoNoEncontradoException.cs
+│   └── PrestamoYaDevueltoException.cs
 ├── Models/
-│   ├── EstadoPrestamo.cs             # enum: Activo, Devuelto, Vencido
+│   ├── EstadoPrestamo.cs
 │   ├── Libro.cs
 │   ├── Usuario.cs
 │   └── Prestamo.cs
+├── Repositories/
+│   ├── ILibroRepository.cs
+│   ├── IUsuarioRepository.cs
+│   ├── IPrestamoRepository.cs
+│   ├── LibroRepository.cs
+│   ├── UsuarioRepository.cs
+│   └── PrestamoRepository.cs
 └── Services/
-    ├── LibroService.cs               # List<Libro> + CRUD + ordenamientos
-    ├── UsuarioService.cs             # List<Usuario> + CRUD + ordenamiento
-    └── PrestamoService.cs            # Reglas, clasificación efectiva y estadísticas
+    ├── ErrorSqlite.cs
+    ├── LibroService.cs
+    ├── UsuarioService.cs
+    └── PrestamoService.cs
 ```
 
----
+## Base de datos
 
-## Persistencia SQLite y patrón Repository (EV10)
+La base se ubica en:
 
-Al iniciar, el programa crea (si no existe) el archivo **`biblioteca.db`** en el directorio de ejecución y las tablas:
-
-| Tabla | Campos principales |
-| --- | --- |
-| `Libros` | `Id`, `Titulo`, `Autor`, `Categoria`, `Anio`, `Disponible` |
-| `Usuarios` | `Id`, `Nombre`, `Apellido`, `Documento`, `Telefono`, `Activo` |
-| `Prestamos` | `Id`, `LibroId`, `UsuarioId`, `FechaPrestamo`, `FechaDevolucion`, `Estado` |
-
-- `Database` centraliza la ruta, la conexión y la creación del esquema.
-- Cada repositorio implementa su interfaz (`ILibroRepository`, `IUsuarioRepository`, `IPrestamoRepository`) y encapsula el SQL.
-- `PrestamoRepository` reconstruye las referencias a libro y usuario y usa llaves foráneas con `ON DELETE CASCADE`.
-- Los servicios reciben el repositorio por constructor. Cada operación CRUD se sincroniza con SQLite; si no reciben repositorio, siguen funcionando solo en memoria.
-- Al arrancar se cargan los datos existentes. Los datos de demostración **solo se siembran si la base está vacía**, evitando duplicados entre ejecuciones.
-- El menú **5. Guardar / Cargar datos** permite guardar explícitamente, recargar desde SQLite o reiniciar la base con los datos de demostración.
-
-> `biblioteca.db`, `bin/` y `obj/` no se versionan. El archivo se genera automáticamente.
-
----
-
-## Correcciones aplicadas al Proyecto Final V1
-
-### 1. Clasificación efectiva de préstamos (3 categorías)
-El estado ya no depende solo del campo almacenado. `Prestamo.EstadoEfectivo()` calcula:
-
-- **Devuelto:** tiene `FechaDevolucion` o estado `Devuelto`.
-- **Vencido:** sigue sin devolverse y superó el plazo de **14 días**.
-- **Activo:** sigue vigente dentro del plazo.
-
-`EsVencido` y los contadores `TotalActivos`, `TotalVencidos` y `TotalCerrados` usan esta clasificación **sin modificar** el estado almacenado. Con los datos de prueba se obtiene exactamente **1 activo, 1 vencido y 1 devuelto** (total 3). El menú **3.2 Listar préstamos** muestra las tres categorías y marca cada préstamo con `[ACTIVO]`, `[VENCIDO]` o `[DEVUELTO]`.
-
-### 2. Promedio de días de préstamo
-`PrestamoService.PromedioDiasPrestamo()` calcula el promedio de días de los **préstamos devueltos (cerrados)**, porque los préstamos activos o vencidos aún no tienen duración final. `CalcularPromedioDias` es un método estático puro y verificable.
-
-Verificación impresa en consola:
-
-```
-Verificación promedio    : 2 y 6 días -> 4,00 días
-Población del promedio   : préstamos devueltos (cerrados)
+```text
+%LOCALAPPDATA%\Progreteca\biblioteca.db
 ```
 
-El dato real del sistema también aparece en **4.3.4 Reporte resumen general** y en el recorrido de demostración.
+`Database.GetConnection()` abre la conexión, activa `PRAGMA foreign_keys = ON` y libera la conexión si ocurre un error. `Database.Initialize()` crea el esquema con `CREATE TABLE IF NOT EXISTS` y controla la versión con `PRAGMA user_version = 3`.
 
-### 3. Ordenamiento de libros
-`LibroService.ObtenerOrdenadosPorTitulo()` ordena alfabéticamente por título y `ObtenerOrdenadosPorAnio()` ordena ascendentemente por año. Ambos están disponibles en **1.2 Listar libros** (opciones 4 y 5) y en la ruta de demostración.
+| Tabla | Columnas principales | Restricciones |
+| --- | --- | --- |
+| `libros` | `id`, `isbn`, `titulo`, `autor`, `categoria`, `anio`, `disponible` | PK, `NOT NULL`, `UNIQUE(isbn)`, `CHECK`, `STRICT` |
+| `usuarios` | `id`, `nombre`, `apellido`, `documento`, `telefono`, `activo` | PK, `NOT NULL`, `UNIQUE(documento)`, `CHECK`, `STRICT` |
+| `prestamos` | `id`, `libro_id`, `usuario_id`, `fecha_prestamo`, `fecha_limite`, `fecha_devolucion`, `estado` | PK, `NOT NULL`, `CHECK`, `STRICT`, FK a libros y usuarios |
 
-### 4. Ordenamiento de usuarios
-`UsuarioService.OrdenarPorNombre()` y `ObtenerOrdenadosPorNombre()` ordenan por nombre y apellido. Se accede desde **2.3 Listar usuarios ordenados por nombre**.
+Los booleanos se almacenan como `INTEGER` con `CHECK (... IN (0, 1))`; las fechas se guardan como `TEXT` ISO 8601 y el estado como `TEXT` con `CHECK (estado IN ('Activo', 'Devuelto', 'Vencido'))`.
 
-### 5. Ordenamiento de préstamos por fecha de vencimiento
-`PrestamoService.ObtenerOrdenadosPorFechaVencimiento()` ordena por la fecha derivada `FechaPrestamo + 14 días`, de la más próxima a la más lejana. Está en **3.2 Listar préstamos → opción 5**.
+## Patrón Repository y capa Services
 
-### 6. Demostración Array vs `List<T>`
-La opción **4.4 Estructuras de datos: Array vs List<T>** usa los **mismos 2 libros** en ambas estructuras:
+Cada repositorio implementa su interfaz y recibe `Database` por constructor. Las operaciones usan consultas **parametrizadas**:
 
-- `Libro[] arreglo = new Libro[2]`: muestra `arreglo.Length` (tamaño fijo).
-- `List<Libro> lista`: muestra `Count` antes de agregar, después de `Add` dos veces y después de `Remove`.
-- Se imprimen los títulos y la longitud (`Length`) de cada título.
-- Se explica en consola y en el código la diferencia entre **tamaño fijo** (`Length`) y **tamaño dinámico** (`Count`).
+- `ExecuteNonQuery()` para `INSERT`, `UPDATE` y `DELETE`.
+- `ExecuteReader()` para consultas y mapeo de entidades.
+- `ExecuteScalar()` para `COUNT`, `AVG` y para recuperar el Id generado con `RETURNING id`.
 
-### 7. Ruta de demostración completa
-La opción **4.5 Recorrido de demostración** ejecuta, sobre los datos de prueba y sin escribir datos manualmente:
+Los servicios (`LibroService`, `UsuarioService`, `PrestamoService`) ya **no tienen campos `List<T>`**: cada consulta vuelve al repositorio y a SQLite. Los KPIs visibles se calculan con SQL, por ejemplo:
 
-1. Datos **sin orden** (orden de inserción).
-2. Búsquedas de libros y usuarios.
-3. Ordenamientos: libros por título y año, usuarios por nombre, préstamos por vencimiento.
-4. Estadísticas y clasificación 1/1/1.
-5. Verificación del promedio (2 y 6 → 4).
-6. Demostración Array vs `List<T>`.
-
-También puede ejecutarse sin interacción con:
-
-```bash
-dotnet run --project biblioteca/biblioteca.csproj -- --demo
+```csharp
+public int Total => _repositorio.Contar();                    // SELECT COUNT(*) FROM libros
+public int TotalActivos => _repositorio.ContarActivos();      // SELECT COUNT(*) FROM prestamos ...
+public double PromedioDiasPrestamo() => _repositorio.PromedioDiasDevueltos(); // AVG(...)
 ```
 
----
+## Transacciones y excepciones
 
-## Menú del Sistema
+### Alta de préstamo
 
-1. **Libros** — registrar, listar (todos / disponibles / prestados / por título / por año), ver detalle, actualizar, eliminar.
-2. **Usuarios** — registrar, listar, listar ordenado por nombre, ver detalle, actualizar, activar/desactivar, eliminar.
-3. **Préstamos** — crear, listar (todos con clasificación efectiva / activos / vencidos / cerrados / por vencimiento), ver detalle, registrar devolución, eliminar.
-4. **Búsquedas, reportes y demostraciones** — buscar libro, buscar usuario, reportes, Array vs `List<T>` y recorrido de demostración.
-5. **Guardar / Cargar datos** — guardar en SQLite, recargar, reiniciar datos de demostración.
-6. **Pruebas de Modelos (EV07 POO)** — objetos de prueba con resúmenes, detalles y validaciones.
-7. **Salir** — confirmación y guardado final.
+`PrestamoRepository.CrearPrestamo` ejecuta en una sola transacción:
 
-Al iniciar con una base vacía, el sistema carga **5 libros, 3 usuarios y 3 préstamos** (1 activo, 1 vencido y 1 devuelto) para probar listados, ordenamientos y reportes de inmediato.
+1. `INSERT INTO prestamos ... RETURNING id`.
+2. `UPDATE libros SET disponible = 0 WHERE id = $libroId AND disponible = 1`.
+3. `Commit()` si ambos comandos tienen éxito.
+4. `Rollback()` y `throw` si cualquiera falla.
 
----
+Cada `SqliteCommand` recibe `command.Transaction = transaccion`. Si el libro ya no está disponible se lanza `LibroNoDisponibleException` y la transacción se revierte.
 
-## Git Flow
+### Devolución
 
-Cada funcionalidad se desarrolló en su rama `feature/`, se integró a `develop` con `merge --no-ff` y luego `develop` se integró a `main`.
+`PrestamoRepository.RegistrarDevolucion` hace en una transacción:
 
-### Ramas obligatorias del Proyecto Final V2
+1. Consulta el préstamo y su libro.
+2. Actualiza `estado = 'Devuelto'` y `fecha_devolucion`.
+3. Marca el libro como disponible.
+4. `Commit()` o `Rollback()` con relanzamiento.
 
-| Rama | Contenido |
-| --- | --- |
-| `feature/libro-service` | Ordenamiento de libros por título y año (`LibroService` + menú 1.2) |
-| `feature/usuario-service` | Ordenamiento de usuarios por nombre (`UsuarioService` + menú 2.3) |
-| `feature/prestamo-service` | Clasificación efectiva, promedio de días y orden por vencimiento |
-| `feature/services-kpis` | SQLite + patrón Repository, Array vs `List<T>`, recorrido de demostración y documentación |
+### Errores controlados
 
-### Evidencias anteriores
+- `SqliteException` con `when (ex.SqliteErrorCode == 19)` se traduce a mensajes claros para ISBN/documento duplicados, `CHECK` y llaves foráneas.
+- `Program.Main` captura cualquier excepción no controlada y muestra un mensaje, sin cerrar la aplicación abruptamente.
+- También se usan `PrestamoNoEncontradoException` y `PrestamoYaDevueltoException`.
 
-| Rama | Contenido |
-| --- | --- |
-| `feature/main-menu-navigation` | Navegación del menú principal |
-| `feature/books-menu` | Módulo de libros |
-| `feature/users-menu` | Módulo de usuarios |
-| `feature/loans-menu` | Módulo de préstamos |
-| `feature/search-reports-menu` | Búsquedas y reportes |
-| `feature/persistence-menu` | Guardar / cargar / reiniciar |
-| `feature/exit-flow` | Salida con confirmación |
-| `feature/models-*` | Modelos del dominio (EV07) |
-| `feature/services-*` | Servicios con `List<T>` (EV08) |
-
-### Convención de commits
-
-- `feat: ...` nueva funcionalidad
-- `fix: ...` corrección
-- `docs: ...` documentación
-- `chore: ...` mantenimiento
-
----
-
-## Instrucciones de Ejecución
-
-Requiere el **SDK de .NET** (probado con .NET 10) y conexión a NuGet la primera vez para restaurar `Microsoft.Data.Sqlite`.
+## Ejecución
 
 ```bash
 dotnet build biblioteca/biblioteca.csproj
 dotnet run --project biblioteca/biblioteca.csproj
 ```
 
-Modo demostración no interactivo:
+Recorrido automático de demostración (no requiere interacción):
 
 ```bash
 dotnet run --project biblioteca/biblioteca.csproj -- --demo
 ```
 
-Para empezar desde cero, elimine `biblioteca.db` o use **5. Guardar / Cargar datos → 3. Reiniciar datos de demostración**.
+El recorrido muestra:
+
+1. Datos sin orden.
+2. Búsquedas por ISBN, título, autor, documento, nombre y estado.
+3. Ordenamientos por título, año, nombre y fecha límite.
+4. KPIs con `COUNT`/`AVG`.
+5. Transacción de préstamo y devolución con KPIs antes/después.
+6. Validaciones de año, ISBN/documento duplicados, booleanos, estados y rollback.
+7. Comparación Array vs `List<T>`.
+
+## Persistencia entre ejecuciones
+
+La ruta no depende del directorio de trabajo, sino de `LocalApplicationData`. Para comprobarlo:
+
+```powershell
+# Desde la raíz del repositorio
+dotnet run --project biblioteca/biblioteca.csproj -- --demo
+
+# Desde otra carpeta, usando el ejecutable compilado
+cd $env:TEMP
+dotnet "C:\ruta\al\repositorio\biblioteca\bin\Debug\net10.0\biblioteca.dll" --demo
+```
+
+En ambas ejecuciones se leen los mismos registros y la misma ruta `...\Progreteca\biblioteca.db`.
+
+## Inspección con sqlite3
+
+```bash
+sqlite3 "%LOCALAPPDATA%\Progreteca\biblioteca.db" ".tables"
+sqlite3 "%LOCALAPPDATA%\Progreteca\biblioteca.db" ".schema libros"
+sqlite3 "%LOCALAPPDATA%\Progreteca\biblioteca.db" ".schema usuarios"
+sqlite3 "%LOCALAPPDATA%\Progreteca\biblioteca.db" ".schema prestamos"
+sqlite3 -header -column "%LOCALAPPDATA%\Progreteca\biblioteca.db" "SELECT * FROM libros;"
+sqlite3 -header -column "%LOCALAPPDATA%\Progreteca\biblioteca.db" "SELECT * FROM usuarios;"
+sqlite3 -header -column "%LOCALAPPDATA%\Progreteca\biblioteca.db" "SELECT * FROM prestamos;"
+```
+
+Las salidas reales están documentadas en [`docs/Evidencias_EV10.md`](docs/Evidencias_EV10.md).
+
+## Git Flow
+
+Ramas `feature/*` de la EV10:
+
+| Rama | Contenido |
+| --- | --- |
+| `feature/sqlite-setup` | Paquete SQLite, `Database`, ruta y `GetConnection` seguro |
+| `feature/database-schema` | Esquema `STRICT`, `CHECK`, `UNIQUE`, FKs e índices |
+| `feature/libro-repository` | CRUD, búsquedas, ordenamientos y conteos de libros |
+| `feature/usuario-repository` | CRUD, búsquedas, ordenamiento y conteos de usuarios |
+| `feature/prestamo-repository` | CRUD con `JOIN`, estados y KPIs de préstamos |
+| `feature/services-refactor` | Servicios sin `List<T>` y menús adaptados |
+| `feature/prestamo-transactions` | Transacciones, excepciones y rollback |
+
+Flujo de cierre:
+
+```bash
+git checkout develop
+git checkout -b release/1.1.0
+# ajustes finales de documentación y versión
+git checkout main
+git merge --no-ff release/1.1.0
+git checkout develop
+git merge --no-ff release/1.1.0
+git tag -a v1.1.0 -m "EV10 - Persistencia SQLite y patrón repositorio"
+```
+
+## Evidencias y video
+
+- Evidencias técnicas: [`docs/Evidencias_EV10.md`](docs/Evidencias_EV10.md).
+- Guion del video: [`docs/Guion_Video_EV10.md`](docs/Guion_Video_EV10.md).
+- El video debe mostrar la ejecución, las búsquedas, los ordenamientos, los KPIs antes/después de un préstamo, el reinicio de la aplicación y la inspección de las tablas.
+
+> `bin/`, `obj/`, `*.db`, `*.db-shm` y `*.db-wal` están excluidos por `.gitignore`.
