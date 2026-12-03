@@ -163,7 +163,7 @@ sqlite3 -header -column "%LOCALAPPDATA%\Progreteca\biblioteca.db" "SELECT * FROM
 sqlite3 -header -column "%LOCALAPPDATA%\Progreteca\biblioteca.db" "SELECT * FROM prestamos;"
 ```
 
-Las salidas reales están documentadas en [`docs/Evidencias_EV10.md`](docs/Evidencias_EV10.md).
+Las salidas reales están documentadas en el archivo `Evidencias_EV10.md`, entregado junto con el proyecto en el escritorio (no forma parte del repositorio).
 
 ## Git Flow
 
@@ -194,8 +194,8 @@ git tag -a v1.1.0 -m "EV10 - Persistencia SQLite y patrón repositorio"
 
 ## Evidencias y video
 
-- Evidencias técnicas: [`docs/Evidencias_EV10.md`](docs/Evidencias_EV10.md).
-- Guion del video: [`docs/Guion_Video_EV10.md`](docs/Guion_Video_EV10.md).
+- Evidencias técnicas: `Evidencias_EV10.md` (entregado en el escritorio).
+- Guion del video: `Guion_Video_EV10.md` (entregado en el escritorio).
 - El video debe mostrar la ejecución, las búsquedas, los ordenamientos, los KPIs antes/después de un préstamo, el reinicio de la aplicación y la inspección de las tablas.
 
 > `bin/`, `obj/`, `*.db`, `*.db-shm` y `*.db-wal` están excluidos por `.gitignore`.
