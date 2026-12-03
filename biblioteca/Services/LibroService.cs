@@ -42,7 +42,7 @@ namespace biblioteca.Services
         {
             Libro libro = new Libro
             {
-                Id = GenerarId(),
+                Id = _repositorio is null ? GenerarId() : string.Empty,
                 Isbn = isbn.Trim(),
                 Titulo = titulo.Trim(),
                 Autor = autor.Trim(),
@@ -51,21 +51,28 @@ namespace biblioteca.Services
                 Disponible = true
             };
 
+            if (_repositorio is not null)
+            {
+                libro.Id = _repositorio.Crear(libro);
+            }
+
             _libros.Add(libro);
-            _repositorio?.Guardar(libro);
             return libro;
         }
 
         /// <summary>Agrega un libro ya construido (usado para la carga inicial de datos).</summary>
         public Libro Agregar(Libro libro)
         {
-            if (string.IsNullOrWhiteSpace(libro.Id))
+            if (_repositorio is not null)
+            {
+                libro.Id = _repositorio.Crear(libro);
+            }
+            else if (string.IsNullOrWhiteSpace(libro.Id))
             {
                 libro.Id = GenerarId();
             }
 
             _libros.Add(libro);
-            _repositorio?.Guardar(libro);
             return libro;
         }
 
@@ -176,7 +183,7 @@ namespace biblioteca.Services
             }
 
             libro.Titulo = nuevoTitulo.Trim();
-            _repositorio?.Guardar(libro);
+            _repositorio?.Actualizar(libro);
             return (true, $"Título actualizado a '{libro.Titulo}'.");
         }
 
@@ -194,7 +201,7 @@ namespace biblioteca.Services
             }
 
             libro.Autor = nuevoAutor.Trim();
-            _repositorio?.Guardar(libro);
+            _repositorio?.Actualizar(libro);
             return (true, $"Autor actualizado a '{libro.Autor}'.");
         }
 
@@ -217,7 +224,7 @@ namespace biblioteca.Services
                 libro.Categoria = nuevaCategoria.Trim();
             }
 
-            _repositorio?.Guardar(libro);
+            _repositorio?.Actualizar(libro);
             return (true, $"Año/categoría actualizados: {libro.Anio} - {libro.Categoria}.");
         }
 
@@ -248,7 +255,7 @@ namespace biblioteca.Services
             }
 
             libro.Disponible = false;
-            _repositorio?.Guardar(libro);
+            _repositorio?.Actualizar(libro);
             return true;
         }
 
@@ -261,7 +268,7 @@ namespace biblioteca.Services
             }
 
             libro.Disponible = true;
-            _repositorio?.Guardar(libro);
+            _repositorio?.Actualizar(libro);
             return true;
         }
 
@@ -288,7 +295,7 @@ namespace biblioteca.Services
 
             foreach (Libro libro in _libros)
             {
-                _repositorio.Guardar(libro);
+                _repositorio.Actualizar(libro);
             }
         }
 
