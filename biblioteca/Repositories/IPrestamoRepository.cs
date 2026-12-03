@@ -3,14 +3,38 @@ using biblioteca.Models;
 
 namespace biblioteca.Repositories
 {
-    /// <summary>Contrato de persistencia para préstamos (patrón Repository, EV10).</summary>
+    /// <summary>
+    /// Contrato de persistencia para préstamos (patrón Repository, EV10).
+    /// Incluye consultas por estado y KPIs resueltos con COUNT/AVG en SQLite.
+    /// </summary>
     public interface IPrestamoRepository
     {
-        List<Prestamo> ObtenerTodos();
+        /// <summary>Inserta un préstamo y devuelve el Id generado por SQLite (RETURNING id).</summary>
+        string Crear(Prestamo prestamo);
+
+        IReadOnlyList<Prestamo> ObtenerTodos();
         Prestamo? ObtenerPorId(string id);
-        void Guardar(Prestamo prestamo);
-        void Eliminar(string id);
+
+        /// <summary>Actualiza un registro existente. Devuelve false si el Id no existe.</summary>
+        bool Actualizar(Prestamo prestamo);
+
+        /// <summary>Elimina un registro existente. Devuelve false si el Id no existe.</summary>
+        bool Eliminar(string id);
+
+        IReadOnlyList<Prestamo> Buscar(string criterio, string? estado = null);
+        IReadOnlyList<Prestamo> ObtenerActivos();
+        IReadOnlyList<Prestamo> ObtenerVencidos();
+        IReadOnlyList<Prestamo> ObtenerCerrados();
+        IReadOnlyList<Prestamo> ObtenerPorUsuario(string idUsuario);
+        IReadOnlyList<Prestamo> ObtenerPorLibro(string idLibro);
+        IReadOnlyList<Prestamo> ObtenerOrdenadosPorFechaVencimiento();
+
         int Contar();
+        int ContarActivos();
+        int ContarVencidos();
+        int ContarCerrados();
+        int ContarActivosPorUsuario(string idUsuario);
+        double PromedioDiasDevueltos();
         void Limpiar();
     }
 }
